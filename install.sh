@@ -1,7 +1,7 @@
 #!/bin/sh
 # Vector Code installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/YOUR_ORG/vector-code/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nemakir1/vector-code/main/install.sh | sh
 #
 # Options (flags after `sh -s --`, or environment variables):
 #   --version vX.Y.Z   | VECTOR_VERSION        install a specific release (default: latest)
@@ -16,7 +16,7 @@
 
 set -eu
 
-REPO="${VECTOR_REPO:-YOUR_ORG/vector-code}"
+REPO="${VECTOR_REPO:-nemakir1/vector-code}"
 VERSION="${VECTOR_VERSION:-latest}"
 INSTALL_DIR="${VECTOR_INSTALL_DIR:-$HOME/.local/bin}"
 BASE="${VECTOR_DOWNLOAD_BASE:-}"

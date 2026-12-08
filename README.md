@@ -16,7 +16,7 @@ cat error.log | vector -p "explain this crash"         # piped input
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/YOUR_ORG/vector-code/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nemakir1/vector-code/main/install.sh | sh
 vector doctor          # checks providers, sandbox, config
 ```
 
@@ -31,7 +31,7 @@ VECTOR_DOWNLOAD_BASE=https://mirror.corp/vector sh install.sh   # internal mirro
 
 Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, re-run the install command.
 
-**Publishing releases** (maintainers): set `YOUR_ORG` in `install.sh` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
+**Publishing releases** (maintainers): set `nemakir1` in `install.sh` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
 
 **From source:** `cargo install --path crates/vector-cli` (Rust 1.91+).
 
