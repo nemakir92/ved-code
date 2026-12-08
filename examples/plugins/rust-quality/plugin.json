@@ -1,0 +1,1 @@
+{ "name": "rust-quality", "version": "0.1.0", "description": "Clippy-fix skill, /bench command and an auto-fmt hook for Rust projects" }

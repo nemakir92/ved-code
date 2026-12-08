@@ -1,0 +1,402 @@
+//! Assembles a ready-to-run Agent from settings, CLI options, extensions, MCP servers and sessions.
+//! Shared by the CLI, headless mode and the programmatic SDK.
+
+use anyhow::{bail, Result};
+use async_trait::async_trait;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use crate::agent::Agent;
+use crate::checkpoint::CheckpointStore;
+use crate::config::{self, find_project_root, project_dir, Settings};
+use crate::extensions::{self, Extensions};
+use crate::hooks::Hooks;
+use crate::instructions;
+use crate::mcp::McpClient;
+use crate::prompt::{self, PromptInfo};
+use crate::providers::{self, Provider};
+use crate::security::permissions::{PermissionEngine, PermissionMode};
+use crate::security::sandbox::{self, SandboxKind};
+use crate::security::secrets::scrubbed_env;
+use crate::session::SessionStore;
+use crate::tools::{
+    builtin_tools, meta::McpTool, Approver, Cancel, EventSink, SubagentRunner, Tool, ToolCtx,
+};
+use crate::types::AgentEvent;
+use crate::worktree;
+
+pub struct RuntimeOptions {
+    pub cwd: PathBuf,
+    pub model: Option<String>,
+    pub mode: Option<PermissionMode>,
+    pub allowed_tools: Vec<String>,
+    pub disallowed_tools: Vec<String>,
+    pub add_dirs: Vec<PathBuf>,
+    pub resume: Option<String>,
+    pub continue_latest: bool,
+    pub trust_project: bool,
+    pub dangerously_skip_sandbox: bool,
+    pub worktree: Option<String>,
+    pub max_turns: Option<usize>,
+    pub persist_session: bool,
+    pub approver: Arc<dyn Approver>,
+    pub events: EventSink,
+    pub cancel: Cancel,
+}
+
+impl RuntimeOptions {
+    pub fn new(cwd: PathBuf, approver: Arc<dyn Approver>, events: EventSink) -> Self {
+        Self {
+            cwd,
+            model: None,
+            mode: None,
+            allowed_tools: vec![],
+            disallowed_tools: vec![],
+            add_dirs: vec![],
+            resume: None,
+            continue_latest: false,
+            trust_project: false,
+            dangerously_skip_sandbox: false,
+            worktree: None,
+            max_turns: None,
+            persist_session: true,
+            approver,
+            events,
+            cancel: Cancel::default(),
+        }
+    }
+}
+
+pub struct Runtime {
+    pub agent: Agent,
+    pub warnings: Vec<String>,
+    pub project_root: PathBuf,
+    pub project_dir: PathBuf,
+    pub extensions: Arc<Extensions>,
+    pub mcp_clients: Vec<Arc<McpClient>>,
+    pub worktree: Option<worktree::Worktree>,
+    pub needs_trust: Option<String>,
+}
+
+/// Builds subagents on demand for the Task tool.
+struct SubagentFactory {
+    settings: Arc<Settings>,
+    parent_spec: String,
+    all_tools: Vec<Arc<dyn Tool>>,
+    hooks: Arc<Hooks>,
+    extensions: Arc<Extensions>,
+    sandboxed: bool,
+    providers: Mutex<HashMap<String, (Arc<dyn Provider>, String)>>,
+}
+
+#[async_trait]
+impl SubagentRunner for SubagentFactory {
+    async fn run_subagent(
+        &self,
+        agent_type: Option<String>,
+        description: String,
+        prompt_text: String,
+        use_worktree: bool,
+        parent: &ToolCtx,
+    ) -> Result<String> {
+        let def = match &agent_type {
+            Some(t) => Some(
+                self.extensions
+                    .agents
+                    .iter()
+                    .find(|a| &a.name == t)
+                    .cloned()
+                    .ok_or_else(|| anyhow::anyhow!("unknown agent_type '{t}'"))?,
+            ),
+            None => None,
+        };
+        let spec = def
+            .as_ref()
+            .and_then(|d| d.model.clone())
+            .unwrap_or_else(|| self.parent_spec.clone());
+        let (provider, model) = {
+            let mut cache = self.providers.lock().unwrap();
+            if let Some(p) = cache.get(&spec) {
+                p.clone()
+            } else {
+                let p = providers::build(&self.settings, &spec)?;
+                cache.insert(spec.clone(), p.clone());
+                p
+            }
+        };
+        // Tool set: definition's allow-list, never Task below depth 1 (bounded recursion).
+        let tools: Vec<Arc<dyn Tool>> = self
+            .all_tools
+            .iter()
+            .filter(|t| t.name() != "Task" || parent.depth + 1 < 2)
+            .filter(|t| t.name() != "ExitPlanMode")
+            .filter(|t| match def.as_ref().and_then(|d| d.tools.as_ref()) {
+                Some(list) => list.iter().any(|n| {
+                    n == &t.name() || (n.starts_with("mcp__") && t.name().starts_with(n.as_str()))
+                }),
+                None => true,
+            })
+            .cloned()
+            .collect();
+
+        let label = format!(
+            "{}:{}",
+            agent_type.as_deref().unwrap_or("task"),
+            description
+        );
+        let mut ctx = parent.clone();
+        ctx.agent_name = label.clone();
+        ctx.depth = parent.depth + 1;
+        ctx.read_files = Arc::default();
+        ctx.todos = Arc::default();
+        let wt = if use_worktree {
+            let w = worktree::create(&parent.cwd, &description)?;
+            let p = &self.settings.permissions;
+            let perms = PermissionEngine::new(
+                parent.perms.mode(),
+                &p.allow,
+                &p.ask,
+                &p.deny,
+                vec![w.path.clone()],
+            );
+            ctx.perms = Arc::new(perms);
+            ctx.cwd = w.path.clone();
+            ctx.checkpoints = Arc::new(CheckpointStore::new(None));
+            (ctx.events)(AgentEvent::Notice {
+                message: format!(
+                    "[{label}] working in worktree {} (branch {})",
+                    w.path.display(),
+                    w.branch
+                ),
+            });
+            Some(w)
+        } else {
+            None
+        };
+        let sys = prompt::build(&PromptInfo {
+            cwd: &ctx.cwd,
+            model: &spec,
+            instructions: &instructions::instruction_files(&ctx.cwd, &ctx.cwd),
+            memory: None,
+            extensions: &self.extensions,
+            agent_prompt: Some(def.as_ref().map(|d| d.prompt.as_str()).unwrap_or(
+                "You are a subagent. Complete the delegated task autonomously and end with a concise, complete report of findings/changes — the parent only sees your final message.",
+            )),
+            sandboxed: self.sandboxed,
+        });
+        let mut agent = Agent::new(
+            label,
+            provider,
+            spec.clone(),
+            model,
+            tools,
+            ctx,
+            self.hooks.clone(),
+            sys,
+            None,
+            self.settings.max_turns,
+        );
+        let res = agent
+            .run(vec![crate::types::ContentBlock::Text { text: prompt_text }])
+            .await;
+        let mut out = res?;
+        if let Some(w) = wt {
+            out.push_str(&format!("\n\n[worktree] {}", w.finish()));
+        }
+        Ok(out)
+    }
+}
+
+pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
+    let cwd = std::fs::canonicalize(&opts.cwd)?;
+    let mut project_root = find_project_root(&cwd);
+    let loaded = config::load(&project_root, opts.trust_project)?;
+    let mut warnings = loaded.warnings;
+    let needs_trust = if loaded.project_trusted {
+        None
+    } else {
+        loaded.project_settings_hash.clone()
+    };
+    let mut settings = loaded.settings;
+    if let Some(m) = opts.model {
+        settings.model = m;
+    }
+    if let Some(t) = opts.max_turns {
+        settings.max_turns = t;
+    }
+    settings.permissions.allow.extend(opts.allowed_tools);
+    settings.permissions.deny.extend(opts.disallowed_tools);
+
+    // Whole-session worktree isolation.
+    let mut cwd = cwd;
+    let wt = match &opts.worktree {
+        Some(name) => {
+            let w = worktree::create(&cwd, name)?;
+            cwd = w.path.clone();
+            project_root = w.path.clone();
+            Some(w)
+        }
+        None => None,
+    };
+
+    let mode = opts.mode.or(settings.permissions.mode).unwrap_or_default();
+    let sandbox_kind = if opts.dangerously_skip_sandbox {
+        SandboxKind::None
+    } else {
+        sandbox::detect()
+    };
+    if mode == PermissionMode::Bypass
+        && sandbox_kind == SandboxKind::None
+        && !opts.dangerously_skip_sandbox
+    {
+        bail!("bypass mode requires a working OS sandbox (bubblewrap on Linux, sandbox-exec on macOS). Pass --dangerously-skip-sandbox only inside a disposable container/VM.");
+    }
+
+    let mut roots = vec![project_root.clone()];
+    if cwd != project_root && !cwd.starts_with(&project_root) {
+        roots.push(cwd.clone());
+    }
+    roots.extend(opts.add_dirs.iter().cloned());
+    roots.extend(settings.permissions.additional_directories.iter().cloned());
+    let p = &settings.permissions;
+    let perms = Arc::new(PermissionEngine::new(
+        mode, &p.allow, &p.ask, &p.deny, roots,
+    ));
+
+    let extensions = Arc::new(extensions::load(&project_root));
+    let mut hooks_map = settings.hooks.clone();
+    for (k, v) in &extensions.plugin_hooks {
+        hooks_map.entry(k.clone()).or_default().extend(v.clone());
+    }
+    let env = scrubbed_env(&settings.env.passthrough);
+    let hooks = Arc::new(Hooks::new(hooks_map, cwd.clone(), env.clone()));
+
+    // MCP servers (settings + plugins). Failures are warnings, not fatal.
+    let mut tools: Vec<Arc<dyn Tool>> = builtin_tools();
+    let mut mcp_clients = vec![];
+    let mut servers = settings.mcp_servers.clone();
+    servers.extend(extensions.plugin_mcp.clone());
+    for (name, cfg) in &servers {
+        match McpClient::connect(name, cfg, &env).await {
+            Ok(c) => match c.list_tools().await {
+                Ok(list) => {
+                    for info in list {
+                        tools.push(Arc::new(McpTool {
+                            client: c.clone(),
+                            info,
+                        }));
+                    }
+                    mcp_clients.push(c);
+                }
+                Err(e) => warnings.push(format!("MCP '{name}': listing tools failed: {e}")),
+            },
+            Err(e) => warnings.push(format!("MCP '{name}': {e}")),
+        }
+    }
+
+    let (provider, model) = providers::build(&settings, &settings.model)?;
+    let small = match &settings.small_model {
+        Some(s) => Some(providers::build(&settings, s)?),
+        None => None,
+    };
+
+    let pdir = project_dir(&project_root);
+    let session = if opts.persist_session {
+        let s = if let Some(id) = &opts.resume {
+            SessionStore::open(&pdir, id)?
+        } else if opts.continue_latest {
+            match SessionStore::latest_id(&pdir) {
+                Some(id) => SessionStore::open(&pdir, &id)?,
+                None => SessionStore::create(&pdir, &cwd, &settings.model)?,
+            }
+        } else {
+            SessionStore::create(&pdir, &cwd, &settings.model)?
+        };
+        Some(Arc::new(s))
+    } else {
+        None
+    };
+    let checkpoints =
+        Arc::new(CheckpointStore::new(session.as_ref().map(|s| {
+            pdir.join("checkpoints").join(format!("{}.json", s.id))
+        })));
+
+    let instr = instructions::instruction_files(&project_root, &cwd);
+    let memory = instructions::read_memory(&pdir);
+    let system = prompt::build(&PromptInfo {
+        cwd: &cwd,
+        model: &settings.model,
+        instructions: &instr,
+        memory: memory.as_deref(),
+        extensions: &extensions,
+        agent_prompt: None,
+        sandboxed: sandbox_kind != SandboxKind::None,
+    });
+
+    let settings = Arc::new(settings);
+    let factory: Arc<dyn SubagentRunner> = Arc::new(SubagentFactory {
+        settings: settings.clone(),
+        parent_spec: settings.model.clone(),
+        all_tools: tools.clone(),
+        hooks: hooks.clone(),
+        extensions: extensions.clone(),
+        sandboxed: sandbox_kind != SandboxKind::None,
+        providers: Mutex::default(),
+    });
+    let ctx = ToolCtx {
+        agent_name: "main".into(),
+        cwd: cwd.clone(),
+        project_dir: pdir.clone(),
+        settings: settings.clone(),
+        perms,
+        checkpoints,
+        read_files: Arc::default(),
+        todos: Arc::default(),
+        extensions: extensions.clone(),
+        approver: opts.approver,
+        events: opts.events.clone(),
+        subagents: Some(factory),
+        no_sandbox: opts.dangerously_skip_sandbox,
+        cancel: opts.cancel,
+        depth: 0,
+    };
+    let mut agent = Agent::new(
+        "main".into(),
+        provider,
+        settings.model.clone(),
+        model,
+        tools,
+        ctx,
+        hooks.clone(),
+        system,
+        session.clone(),
+        settings.max_turns,
+    );
+    agent.small_model = small;
+    if let Some(s) = &session {
+        agent.messages = s.load()?;
+        (opts.events)(AgentEvent::SessionStart {
+            session_id: s.id.clone(),
+            model: settings.model.clone(),
+            cwd: cwd.display().to_string(),
+        });
+    }
+    if let crate::hooks::HookOutcome::Continue { context: Some(c) } =
+        hooks.run("SessionStart", None, serde_json::json!({})).await
+    {
+        agent
+            .system_prompt
+            .push_str(&format!("\n# Session start context (from hooks)\n{c}\n"));
+    }
+    Ok(Runtime {
+        agent,
+        warnings,
+        project_root,
+        project_dir: pdir,
+        extensions,
+        mcp_clients,
+        worktree: wt,
+        needs_trust,
+    })
+}

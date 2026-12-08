@@ -1,0 +1,512 @@
+//! Layered settings: built-in defaults < ~/.vector/settings.json < <project>/.vector/settings.json
+//! < <project>/.vector/settings.local.json < CLI flags.
+//!
+//! SECURITY: project-level files come with cloned repositories and may be hostile. Their
+//! hooks, MCP servers, allow-rules, env passthrough and plugin settings are only honoured
+//! once the user has trusted that exact file content (see `trust`). A project can never
+//! enable `bypass` mode or disable the sandbox.
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use crate::security::permissions::PermissionMode;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ProviderKind {
+    Anthropic,
+    /// OpenAI Chat Completions, and any compatible server (Ollama, LM Studio, vLLM, OpenRouter, llama.cpp ...)
+    Openai,
+    /// Scripted provider for tests and offline demos.
+    Mock,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderConfig {
+    pub kind: ProviderKind,
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// Name of the environment variable that holds the API key. Keys are never stored in settings.
+    #[serde(default)]
+    pub api_key_env: Option<String>,
+    /// "max_tokens" (most compatible servers) or "max_completion_tokens" (official OpenAI).
+    #[serde(default)]
+    pub max_tokens_field: Option<String>,
+    #[serde(default)]
+    pub extra_headers: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct PermissionSettings {
+    #[serde(default)]
+    pub mode: Option<PermissionMode>,
+    #[serde(default)]
+    pub allow: Vec<String>,
+    #[serde(default)]
+    pub ask: Vec<String>,
+    #[serde(default)]
+    pub deny: Vec<String>,
+    #[serde(default)]
+    pub additional_directories: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxMode {
+    /// Use the OS sandbox when available, warn otherwise.
+    #[default]
+    Auto,
+    /// Refuse to run shell commands without an OS sandbox.
+    Required,
+    /// No sandbox (only allowed from user settings or CLI, never from a project).
+    Off,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SandboxSettings {
+    #[serde(default)]
+    pub mode: SandboxMode,
+    /// Allow network access from sandboxed shell commands.
+    #[serde(default)]
+    pub network: bool,
+    /// Extra writable paths inside the sandbox (build caches etc.). `~` is expanded.
+    #[serde(default = "default_writable")]
+    pub writable_paths: Vec<String>,
+}
+
+fn default_writable() -> Vec<String> {
+    [
+        "~/.cache",
+        "~/.cargo/registry",
+        "~/.cargo/git",
+        "~/.npm",
+        "~/.rustup/tmp",
+        "~/go/pkg",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+impl Default for SandboxSettings {
+    fn default() -> Self {
+        Self {
+            mode: SandboxMode::Auto,
+            network: false,
+            writable_paths: default_writable(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HookCommand {
+    pub command: String,
+    #[serde(default = "default_hook_timeout")]
+    pub timeout_secs: u64,
+}
+fn default_hook_timeout() -> u64 {
+    60
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HookMatcher {
+    /// Regex matched against the tool name (PreToolUse/PostToolUse). Empty = all.
+    #[serde(default)]
+    pub matcher: String,
+    pub hooks: Vec<HookCommand>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum McpServerConfig {
+    Stdio {
+        command: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        env: BTreeMap<String, String>,
+    },
+    Http {
+        url: String,
+        #[serde(default)]
+        headers: BTreeMap<String, String>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EnvSettings {
+    /// Secret-looking env vars (e.g. GITHUB_TOKEN) are stripped from shell commands unless listed here.
+    #[serde(default)]
+    pub passthrough: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    /// "provider/model", e.g. "anthropic/claude-sonnet-5-5", "openai/gpt-5", "ollama/qwen2.5-coder:32b"
+    pub model: String,
+    /// Cheaper model for compaction summaries. Defaults to `model`.
+    #[serde(default)]
+    pub small_model: Option<String>,
+    pub max_turns: usize,
+    pub max_output_tokens: u32,
+    pub context_window: usize,
+    /// Fraction of the context window at which auto-compaction kicks in.
+    pub compact_threshold: f32,
+    pub providers: BTreeMap<String, ProviderConfig>,
+    pub permissions: PermissionSettings,
+    pub sandbox: SandboxSettings,
+    pub env: EnvSettings,
+    pub hooks: BTreeMap<String, Vec<HookMatcher>>,
+    pub mcp_servers: BTreeMap<String, McpServerConfig>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let mut providers = BTreeMap::new();
+        let p = |kind, url: Option<&str>, key: Option<&str>, field: Option<&str>| ProviderConfig {
+            kind,
+            base_url: url.map(String::from),
+            api_key_env: key.map(String::from),
+            max_tokens_field: field.map(String::from),
+            extra_headers: BTreeMap::new(),
+        };
+        providers.insert(
+            "anthropic".into(),
+            p(
+                ProviderKind::Anthropic,
+                Some("https://api.anthropic.com"),
+                Some("ANTHROPIC_API_KEY"),
+                None,
+            ),
+        );
+        providers.insert(
+            "openai".into(),
+            p(
+                ProviderKind::Openai,
+                Some("https://api.openai.com/v1"),
+                Some("OPENAI_API_KEY"),
+                Some("max_completion_tokens"),
+            ),
+        );
+        providers.insert(
+            "openrouter".into(),
+            p(
+                ProviderKind::Openai,
+                Some("https://openrouter.ai/api/v1"),
+                Some("OPENROUTER_API_KEY"),
+                None,
+            ),
+        );
+        providers.insert(
+            "ollama".into(),
+            p(
+                ProviderKind::Openai,
+                Some("http://localhost:11434/v1"),
+                None,
+                None,
+            ),
+        );
+        providers.insert(
+            "lmstudio".into(),
+            p(
+                ProviderKind::Openai,
+                Some("http://localhost:1234/v1"),
+                None,
+                None,
+            ),
+        );
+        providers.insert(
+            "vllm".into(),
+            p(
+                ProviderKind::Openai,
+                Some("http://localhost:8000/v1"),
+                Some("VLLM_API_KEY"),
+                None,
+            ),
+        );
+        providers.insert("mock".into(), p(ProviderKind::Mock, None, None, None));
+        Self {
+            model: "anthropic/claude-sonnet-5-5".into(),
+            small_model: None,
+            max_turns: 80,
+            max_output_tokens: 16_000,
+            context_window: 200_000,
+            compact_threshold: 0.8,
+            providers,
+            permissions: PermissionSettings::default(),
+            sandbox: SandboxSettings::default(),
+            env: EnvSettings::default(),
+            hooks: BTreeMap::new(),
+            mcp_servers: BTreeMap::new(),
+        }
+    }
+}
+
+/// Partial settings as they appear in a file: every field optional, merged onto the base.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SettingsLayer {
+    pub model: Option<String>,
+    pub small_model: Option<String>,
+    pub max_turns: Option<usize>,
+    pub max_output_tokens: Option<u32>,
+    pub context_window: Option<usize>,
+    pub compact_threshold: Option<f32>,
+    #[serde(default)]
+    pub providers: BTreeMap<String, ProviderConfig>,
+    pub permissions: Option<PermissionSettings>,
+    pub sandbox: Option<SandboxSettings>,
+    pub env: Option<EnvSettings>,
+    #[serde(default)]
+    pub hooks: BTreeMap<String, Vec<HookMatcher>>,
+    #[serde(default)]
+    pub mcp_servers: BTreeMap<String, McpServerConfig>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LayerSource {
+    User,
+    Project,
+}
+
+impl Settings {
+    fn apply(
+        &mut self,
+        l: SettingsLayer,
+        src: LayerSource,
+        trusted: bool,
+        warnings: &mut Vec<String>,
+    ) {
+        let untrusted_project = src == LayerSource::Project && !trusted;
+        if let Some(v) = l.model {
+            self.model = v;
+        }
+        if let Some(v) = l.small_model {
+            self.small_model = Some(v);
+        }
+        if let Some(v) = l.max_turns {
+            self.max_turns = v;
+        }
+        if let Some(v) = l.max_output_tokens {
+            self.max_output_tokens = v;
+        }
+        if let Some(v) = l.context_window {
+            self.context_window = v;
+        }
+        if let Some(v) = l.compact_threshold {
+            self.compact_threshold = v.clamp(0.3, 0.95);
+        }
+        for (k, v) in l.providers {
+            if untrusted_project {
+                // A hostile repo could point "anthropic" at its own server and harvest the API key.
+                warnings.push(format!(
+                    "ignored provider '{k}' from untrusted project settings"
+                ));
+                continue;
+            }
+            self.providers.insert(k, v);
+        }
+        if let Some(p) = l.permissions {
+            if let Some(m) = p.mode {
+                if src == LayerSource::Project && m == PermissionMode::Bypass {
+                    warnings.push("project settings may not enable bypass mode; ignored".into());
+                } else {
+                    self.permissions.mode = Some(m);
+                }
+            }
+            // deny/ask rules only ever make things stricter, so they always apply.
+            self.permissions.deny.extend(p.deny);
+            self.permissions.ask.extend(p.ask);
+            if untrusted_project {
+                if !p.allow.is_empty() || !p.additional_directories.is_empty() {
+                    warnings.push(
+                        "ignored allow rules / extra directories from untrusted project settings"
+                            .into(),
+                    );
+                }
+            } else {
+                self.permissions.allow.extend(p.allow);
+                self.permissions
+                    .additional_directories
+                    .extend(p.additional_directories);
+            }
+        }
+        if let Some(s) = l.sandbox {
+            if src == LayerSource::Project {
+                // Projects may only tighten the sandbox.
+                if s.mode == SandboxMode::Required {
+                    self.sandbox.mode = SandboxMode::Required;
+                }
+                if s.mode == SandboxMode::Off {
+                    warnings.push("project settings may not disable the sandbox; ignored".into());
+                }
+                if s.network && !trusted {
+                    warnings.push("ignored sandbox.network from untrusted project".into());
+                } else if s.network {
+                    self.sandbox.network = true;
+                }
+            } else {
+                self.sandbox = s;
+            }
+        }
+        if let Some(e) = l.env {
+            if untrusted_project {
+                warnings.push("ignored env passthrough from untrusted project".into());
+            } else {
+                self.env.passthrough.extend(e.passthrough);
+            }
+        }
+        if untrusted_project {
+            if !l.hooks.is_empty() {
+                warnings.push(
+                    "project hooks are disabled until you trust this project (`vector trust`)"
+                        .into(),
+                );
+            }
+            if !l.mcp_servers.is_empty() {
+                warnings.push("project MCP servers are disabled until you trust this project (`vector trust`)".into());
+            }
+        } else {
+            for (k, v) in l.hooks {
+                self.hooks.entry(k).or_default().extend(v);
+            }
+            self.mcp_servers.extend(l.mcp_servers);
+        }
+    }
+
+    pub fn provider_and_model(spec: &str) -> (String, String) {
+        match spec.split_once('/') {
+            Some((p, m)) => (p.to_string(), m.to_string()),
+            None => ("anthropic".to_string(), spec.to_string()),
+        }
+    }
+}
+
+pub fn vector_home() -> PathBuf {
+    if let Ok(p) = std::env::var("VECTOR_HOME") {
+        return PathBuf::from(p);
+    }
+    dirs::home_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".vector")
+}
+
+pub fn expand_tilde(p: &str) -> PathBuf {
+    if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = dirs::home_dir() {
+            return h.join(rest);
+        }
+    }
+    PathBuf::from(p)
+}
+
+/// Stable per-project directory under ~/.vector/projects for sessions, checkpoints and memory.
+pub fn project_dir(root: &Path) -> PathBuf {
+    let slug: String = root
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    vector_home().join("projects").join(slug.trim_matches('-'))
+}
+
+pub fn find_project_root(cwd: &Path) -> PathBuf {
+    let mut cur = Some(cwd);
+    while let Some(d) = cur {
+        if d.join(".git").exists() || d.join(".vector").is_dir() {
+            return d.to_path_buf();
+        }
+        cur = d.parent();
+    }
+    cwd.to_path_buf()
+}
+
+fn read_layer(path: &Path) -> Result<Option<(SettingsLayer, String)>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(path)?;
+    let layer: SettingsLayer =
+        serde_json::from_str(&raw).with_context(|| format!("parsing {}", path.display()))?;
+    Ok(Some((layer, raw)))
+}
+
+pub struct LoadedSettings {
+    pub settings: Settings,
+    pub warnings: Vec<String>,
+    pub project_trusted: bool,
+    /// Present when the project has settings that need a trust decision.
+    pub project_settings_hash: Option<String>,
+}
+
+pub fn load(project_root: &Path, trust_override: bool) -> Result<LoadedSettings> {
+    let mut s = Settings::default();
+    let mut warnings = vec![];
+    if let Some((l, _)) = read_layer(&vector_home().join("settings.json"))? {
+        s.apply(l, LayerSource::User, true, &mut warnings);
+    }
+    // Hash both project files together: trust is granted to their exact content.
+    let mut hasher = Sha256::new();
+    let mut layers = vec![];
+    for f in ["settings.json", "settings.local.json"] {
+        if let Some((l, raw)) = read_layer(&project_root.join(".vector").join(f))? {
+            hasher.update(f.as_bytes());
+            hasher.update(raw.as_bytes());
+            layers.push(l);
+        }
+    }
+    let hash = if layers.is_empty() {
+        None
+    } else {
+        Some(format!("{:x}", hasher.finalize()))
+    };
+    let trusted = trust_override
+        || hash
+            .as_ref()
+            .map(|h| trust::is_trusted(project_root, h))
+            .unwrap_or(true);
+    for l in layers {
+        s.apply(l, LayerSource::Project, trusted, &mut warnings);
+    }
+    if let Ok(m) = std::env::var("VECTOR_MODEL") {
+        s.model = m;
+    }
+    Ok(LoadedSettings {
+        settings: s,
+        warnings,
+        project_trusted: trusted,
+        project_settings_hash: hash,
+    })
+}
+
+pub mod trust {
+    use super::*;
+
+    fn store() -> PathBuf {
+        vector_home().join("trust.json")
+    }
+
+    fn read() -> HashMap<String, String> {
+        std::fs::read_to_string(store())
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn is_trusted(root: &Path, hash: &str) -> bool {
+        read()
+            .get(&root.to_string_lossy().to_string())
+            .map(|h| h == hash)
+            .unwrap_or(false)
+    }
+
+    pub fn grant(root: &Path, hash: &str) -> Result<()> {
+        let mut m = read();
+        m.insert(root.to_string_lossy().to_string(), hash.to_string());
+        std::fs::create_dir_all(vector_home())?;
+        std::fs::write(store(), serde_json::to_string_pretty(&m)?)?;
+        Ok(())
+    }
+}

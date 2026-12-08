@@ -1,0 +1,18 @@
+# .gitlab-ci.yml fragment — read-only MR review posted as a note
+vector_review:
+  image: rust:latest
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - cargo install --locked --git https://github.com/YOUR_ORG/vector-code vector-cli
+    - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - >
+      vector -p "Review git diff origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME...HEAD for bugs, security issues and missing tests.
+      Rank by severity with file:line." --permission-mode plan --output-format json > review.json
+    - >
+      curl --fail -s -X POST -H "PRIVATE-TOKEN: $GITLAB_API_TOKEN"
+      --data-urlencode "body=$(python3 -c 'import json;print(json.load(open("review.json"))["result"])')"
+      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+  # Set ANTHROPIC_API_KEY and GITLAB_API_TOKEN as masked CI/CD variables.

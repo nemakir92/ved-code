@@ -1,0 +1,5 @@
+target/
+.vector/settings.local.json
+.vector/worktrees/
+__pycache__/
+*.pyc

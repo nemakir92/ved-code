@@ -1,0 +1,152 @@
+#!/bin/sh
+# Vector Code installer
+#
+#   curl -fsSL https://raw.githubusercontent.com/YOUR_ORG/vector-code/main/install.sh | sh
+#
+# Options (flags after `sh -s --`, or environment variables):
+#   --version vX.Y.Z   | VECTOR_VERSION        install a specific release (default: latest)
+#   --dir PATH         | VECTOR_INSTALL_DIR    install directory (default: ~/.local/bin)
+#   --repo OWNER/NAME  | VECTOR_REPO           GitHub repository to download from
+#                      | VECTOR_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
+#                      | VECTOR_TARGET         override the detected target triple
+#   --uninstall                                remove the installed binary
+#
+# Every download is verified against its published SHA-256 checksum before anything is installed.
+# No sudo is needed for the default install location.
+
+set -eu
+
+REPO="${VECTOR_REPO:-YOUR_ORG/vector-code}"
+VERSION="${VECTOR_VERSION:-latest}"
+INSTALL_DIR="${VECTOR_INSTALL_DIR:-$HOME/.local/bin}"
+BASE="${VECTOR_DOWNLOAD_BASE:-}"
+UNINSTALL=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) VERSION="$2"; shift 2 ;;
+    --dir) INSTALL_DIR="$2"; shift 2 ;;
+    --repo) REPO="$2"; shift 2 ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    -h|--help) sed -n '2,16p' "$0" 2>/dev/null || true; exit 0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ -t 1 ]; then B="$(printf '\033[1m')"; G="$(printf '\033[32m')"; Y="$(printf '\033[33m')"; R="$(printf '\033[31m')"; N="$(printf '\033[0m')"; else B=""; G=""; Y=""; R=""; N=""; fi
+info() { printf '%s▲%s %s\n' "$B" "$N" "$*"; }
+warn() { printf '%s!%s %s\n' "$Y" "$N" "$*" >&2; }
+die()  { printf '%serror:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+
+if [ "$UNINSTALL" = 1 ]; then
+  rm -f "$INSTALL_DIR/vector" && info "removed $INSTALL_DIR/vector"
+  info "your settings, sessions and memory remain in ~/.vector (delete it manually if you want them gone)"
+  exit 0
+fi
+
+# ---- platform detection -------------------------------------------------------------
+os="$(uname -s)"; arch="$(uname -m)"
+case "$os" in
+  Linux)  os_part="unknown-linux-musl" ;;
+  Darwin) os_part="apple-darwin" ;;
+  MINGW*|MSYS*|CYGWIN*) die "native Windows is not supported yet — install inside WSL2 (wsl --install), then rerun this command there" ;;
+  *) die "unsupported OS: $os" ;;
+esac
+case "$arch" in
+  x86_64|amd64) arch_part="x86_64" ;;
+  aarch64|arm64) arch_part="aarch64" ;;
+  *) die "unsupported CPU architecture: $arch" ;;
+esac
+# Rosetta: prefer the native arm64 build on Apple Silicon.
+if [ "$os" = Darwin ] && [ "$arch_part" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
+  arch_part="aarch64"
+fi
+TARGET="${VECTOR_TARGET:-${arch_part}-${os_part}}"
+ASSET="vector-${TARGET}.tar.gz"
+
+if [ -z "$BASE" ]; then
+  if [ "$VERSION" = latest ]; then
+    BASE="https://github.com/${REPO}/releases/latest/download"
+  else
+    case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac
+    BASE="https://github.com/${REPO}/releases/download/${VERSION}"
+  fi
+fi
+
+# ---- tools --------------------------------------------------------------------------
+if command -v curl >/dev/null 2>&1; then
+  fetch() { curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$2" "$1" 2>/dev/null || curl -fsSL --retry 3 -o "$2" "$1" 2>/dev/null; }
+elif command -v wget >/dev/null 2>&1; then
+  fetch() { wget -q -O "$2" "$1"; }
+else
+  die "curl or wget is required"
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256() { sha256sum "$1" | awk '{print $1}'; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256() { shasum -a 256 "$1" | awk '{print $1}'; }
+else
+  die "sha256sum or shasum is required to verify the download"
+fi
+command -v tar >/dev/null 2>&1 || die "tar is required"
+
+TMP="$(mktemp -d 2>/dev/null || mktemp -d -t vector)"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+# ---- download + verify --------------------------------------------------------------
+info "downloading Vector Code ($VERSION) for $TARGET"
+fetch "$BASE/$ASSET" "$TMP/$ASSET" || die "download failed: $BASE/$ASSET
+  (is there a published release for $TARGET? set VECTOR_REPO / --version if needed)"
+fetch "$BASE/$ASSET.sha256" "$TMP/$ASSET.sha256" || die "checksum file missing: $BASE/$ASSET.sha256 — refusing to install unverified binary"
+
+expected="$(awk '{print $1}' "$TMP/$ASSET.sha256" | tr 'A-F' 'a-f')"
+actual="$(sha256 "$TMP/$ASSET")"
+[ -n "$expected" ] && [ "$expected" = "$actual" ] || die "checksum mismatch for $ASSET
+  expected: $expected
+  actual:   $actual"
+info "checksum verified ${G}✓${N}"
+
+tar -xzf "$TMP/$ASSET" -C "$TMP"
+BIN="$(find "$TMP" -type f -name vector | head -n 1)"
+[ -n "$BIN" ] || die "archive does not contain a 'vector' binary"
+
+# ---- install ------------------------------------------------------------------------
+mkdir -p "$INSTALL_DIR" || die "cannot create $INSTALL_DIR (try --dir or VECTOR_INSTALL_DIR)"
+[ -w "$INSTALL_DIR" ] || die "$INSTALL_DIR is not writable (choose another --dir; avoid installing with sudo)"
+chmod 0755 "$BIN"
+mv -f "$BIN" "$INSTALL_DIR/vector.tmp.$$"
+mv -f "$INSTALL_DIR/vector.tmp.$$" "$INSTALL_DIR/vector"   # atomic replace
+if [ "$os" = Darwin ]; then xattr -d com.apple.quarantine "$INSTALL_DIR/vector" 2>/dev/null || true; fi
+
+ver="$("$INSTALL_DIR/vector" --version 2>/dev/null || echo "vector (version unknown)")"
+info "installed ${G}${ver}${N} to $INSTALL_DIR/vector"
+
+# ---- PATH + recommended dependencies ------------------------------------------------
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*) ;;
+  *)
+    shell_rc="$HOME/.profile"
+    case "${SHELL:-}" in */zsh) shell_rc="$HOME/.zshrc" ;; */bash) shell_rc="$HOME/.bashrc" ;; esac
+    warn "$INSTALL_DIR is not on your PATH. Add it with:"
+    printf '    echo '\''export PATH="%s:$PATH"'\'' >> %s && . %s\n' "$INSTALL_DIR" "$shell_rc" "$shell_rc" >&2
+    ;;
+esac
+
+missing=""
+command -v git >/dev/null 2>&1 || missing="$missing git"
+command -v rg  >/dev/null 2>&1 || missing="$missing ripgrep"
+if [ "$os" = Linux ] && ! command -v bwrap >/dev/null 2>&1; then missing="$missing bubblewrap"; fi
+if [ -n "$missing" ]; then
+  warn "recommended packages missing:$missing"
+  if [ "$os" = Linux ]; then
+    if command -v apt-get >/dev/null 2>&1; then printf '    sudo apt-get install -y%s\n' "$missing" >&2
+    elif command -v dnf >/dev/null 2>&1; then printf '    sudo dnf install -y%s\n' "$missing" >&2
+    elif command -v pacman >/dev/null 2>&1; then printf '    sudo pacman -S%s\n' "$missing" >&2
+    fi
+    case "$missing" in *bubblewrap*) warn "without bubblewrap, shell commands run without the OS sandbox and bypass mode is disabled" ;; esac
+  else
+    printf '    brew install%s\n' "$missing" >&2
+  fi
+fi
+
+printf '\n%sNext:%s\n  export ANTHROPIC_API_KEY=...   %s# or OPENAI_API_KEY, or use a local model: vector -m ollama/qwen2.5-coder:32b%s\n  vector doctor\n  cd your-project && vector\n' "$B" "$N" "$Y" "$N"

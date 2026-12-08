@@ -1,0 +1,54 @@
+"""SDK tests against the scripted mock provider. Run: VECTOR_BIN=target/debug/vector python3 -m unittest discover python/tests"""
+import json, os, subprocess, sys, tempfile, unittest, asyncio
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from vector_sdk import VectorOptions, query, run_sync  # noqa: E402
+
+BIN = os.environ.get("VECTOR_BIN", os.path.join(os.path.dirname(__file__), "..", "..", "target", "debug", "vector"))
+
+
+class SdkTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(self.repo)
+        subprocess.run(["git", "init", "-q", self.repo], check=True)
+        with open(os.path.join(self.repo, "a.txt"), "w") as f:
+            f.write("hello\n")
+        self.script = os.path.join(self.tmp, "script.json")
+        with open(self.script, "w") as f:
+            json.dump([
+                [{"tool": "Read", "input": {"file_path": "a.txt"}}],
+                [{"tool": "Edit", "input": {"file_path": "a.txt", "old_string": "hello", "new_string": "bye"}}],
+                [{"text": "changed it"}],
+            ], f)
+
+    def opts(self, **kw):
+        return VectorOptions(model="mock/m", cwd=self.repo, binary=BIN,
+                             env={"VECTOR_HOME": os.path.join(self.tmp, "home"), "VECTOR_MOCK_SCRIPT": self.script}, **kw)
+
+    def test_run_sync_edits_file(self):
+        r = run_sync("change greeting", self.opts(permission_mode="accept-edits"))
+        self.assertFalse(r.is_error)
+        self.assertEqual(r.result, "changed it")
+        self.assertEqual(open(os.path.join(self.repo, "a.txt")).read(), "bye\n")
+        self.assertTrue(any(e["type"] == "tool_end" and e["name"] == "Edit" for e in r.events))
+
+    def test_default_mode_denies_edit_headless(self):
+        r = run_sync("change greeting", self.opts())
+        self.assertEqual(open(os.path.join(self.repo, "a.txt")).read(), "hello\n")
+        self.assertTrue(any(e["type"] == "permission_denied" for e in r.events))
+
+    def test_streaming(self):
+        async def go():
+            types = []
+            async for ev in query("x", self.opts(permission_mode="plan")):
+                types.append(ev["type"])
+            return types
+        types = asyncio.run(go())
+        self.assertEqual(types[0], "session_start")
+        self.assertEqual(types[-1], "result")
+
+
+if __name__ == "__main__":
+    unittest.main()
