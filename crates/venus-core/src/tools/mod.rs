@@ -1,8 +1,10 @@
 //! Tool trait, execution context and the built-in tool registry.
 
 pub mod bash;
+pub mod code;
 pub mod fs;
 pub mod meta;
+pub mod patch;
 pub mod team;
 pub mod web;
 
@@ -140,6 +142,7 @@ pub trait SubagentRunner: Send + Sync {
         prompt: String,
         worktree: bool,
         parent: &ToolCtx,
+        model: Option<String>,
     ) -> anyhow::Result<String>;
     /// Build (but don't start) a long-lived teammate agent.
     fn build_teammate(
@@ -170,6 +173,8 @@ pub struct ToolCtx {
     pub cancel: Cancel,
     pub depth: usize,
     pub team: Arc<Team>,
+    /// Language servers for this workspace (None inside worktrees or when disabled).
+    pub lsp: Option<Arc<crate::lsp::LspManager>>,
 }
 
 impl ToolCtx {
@@ -199,6 +204,11 @@ pub trait Tool: Send + Sync {
     }
     /// What the call would change, shown before approval (a unified diff for file edits).
     /// Must not modify anything.
+    /// Every path or command this call touches. Tools that touch several (ApplyPatch) override
+    /// this, and each one is permission-checked.
+    fn subjects(&self, input: &Value, ctx: &ToolCtx) -> Vec<Subject> {
+        vec![self.subject(input, ctx)]
+    }
     fn preview(&self, _input: &Value, _ctx: &ToolCtx) -> Option<String> {
         None
     }
@@ -227,6 +237,9 @@ pub fn builtin_tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(fs::ReadTool),
         Arc::new(fs::WriteTool),
         Arc::new(fs::EditTool),
+        Arc::new(patch::ApplyPatchTool),
+        Arc::new(code::SymbolsTool::default()),
+        Arc::new(code::LspTool),
         Arc::new(fs::GlobTool),
         Arc::new(fs::GrepTool),
         Arc::new(bash::BashTool),

@@ -31,6 +31,10 @@ pub struct Agent {
     pub usage: Usage,
     pub max_turns: usize,
     failure_counts: HashMap<String, usize>,
+    /// Prompt size the provider reported for the latest call (exact, unlike our estimate).
+    last_prompt_tokens: usize,
+    /// Files changed since the last before-finish checks ran.
+    edited: Vec<std::path::PathBuf>,
 }
 
 impl Agent {
@@ -62,6 +66,8 @@ impl Agent {
             usage: Usage::default(),
             max_turns,
             failure_counts: HashMap::new(),
+            last_prompt_tokens: 0,
+            edited: vec![],
         }
     }
 
@@ -115,26 +121,102 @@ impl Agent {
         }
     }
 
+    /// Context size used for the compaction decision: the provider's exact count when we have
+    /// one, our estimate otherwise (whichever is larger, since new messages came since).
+    pub fn context_tokens(&self) -> usize {
+        compaction::total_tokens(&self.messages).max(self.last_prompt_tokens)
+    }
+
     /// Manually or automatically compact the conversation.
+    ///
+    /// Automatic compaction is staged: first old tool output is trimmed (no model call, nothing
+    /// the agent said is lost); only if that isn't enough is the older history summarised, by the
+    /// small model when one is available. The todo list and the files in play survive either way.
     pub async fn compact(&mut self, focus: Option<&str>) -> Result<()> {
-        let before = compaction::total_tokens(&self.messages);
+        let before = self.context_tokens();
         let _ = self
             .hooks
             .run("PreCompact", None, json!({"tokens": before}))
             .await;
+        let window = self.ctx.settings.context_window;
+        if focus.is_none() {
+            let mut light = self.messages.clone();
+            compaction::elide_old_outputs(&mut light, 8);
+            let after = compaction::total_tokens(&light);
+            if (after as f32) < window as f32 * 0.5 {
+                self.replace_history(light);
+                self.last_prompt_tokens = 0;
+                self.emit(AgentEvent::Compacted {
+                    before_tokens: before,
+                    after_tokens: after,
+                });
+                return Ok(());
+            }
+        }
         let (p, m) = match &self.small_model {
             Some((p, m)) => (p.clone(), m.clone()),
             None => (self.provider.clone(), self.model.clone()),
         };
-        let keep = (self.ctx.settings.context_window as f32 * 0.15) as usize;
-        let new = compaction::compact(p.as_ref(), &m, &self.messages, keep, focus).await?;
+        let keep = (window as f32 * 0.15) as usize;
+        let mut new = compaction::compact(p.as_ref(), &m, &self.messages, keep, focus).await?;
+        if let Some(note) = self.working_set_note() {
+            if let Some(first) = new.first_mut() {
+                first.content.push(ContentBlock::Text { text: note });
+            }
+        }
+        // Only a summary of those files is left in context: make the agent read them again
+        // before editing (the read-before-write guard enforces it).
+        self.ctx.read_files.lock().unwrap().clear();
         let after = compaction::total_tokens(&new);
         self.replace_history(new);
+        self.last_prompt_tokens = 0;
         self.emit(AgentEvent::Compacted {
             before_tokens: before,
             after_tokens: after,
         });
         Ok(())
+    }
+
+    /// What the agent was in the middle of, restated after a summary: todos and files touched.
+    fn working_set_note(&self) -> Option<String> {
+        let todos = self.ctx.todos.lock().unwrap().clone();
+        let mut files: Vec<String> = self
+            .ctx
+            .read_files
+            .lock()
+            .unwrap()
+            .keys()
+            .map(|p| {
+                p.strip_prefix(&self.ctx.cwd)
+                    .unwrap_or(p)
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        files.sort();
+        files.truncate(40);
+        if todos.is_empty() && files.is_empty() {
+            return None;
+        }
+        let mut s = String::from("<working_set>\n");
+        if !todos.is_empty() {
+            s.push_str("Your todo list:\n");
+            for t in &todos {
+                s.push_str(&format!(
+                    "- [{}] {}\n",
+                    t["status"].as_str().unwrap_or("pending"),
+                    t["content"].as_str().unwrap_or("")
+                ));
+            }
+        }
+        if !files.is_empty() {
+            s.push_str("Files you have read or edited (re-read before editing, your memory of them is summarised):\n");
+            for f in files {
+                s.push_str(&format!("- {f}\n"));
+            }
+        }
+        s.push_str("</working_set>");
+        Some(s)
     }
 
     /// Run one user prompt to completion. Returns the final assistant text.
@@ -173,6 +255,7 @@ impl Agent {
         });
 
         let mut turns = 0;
+        let mut check_rounds = 0;
         let mut stop_hook_rounds = 0;
         let mut continuation_nudges = 0;
         loop {
@@ -190,7 +273,7 @@ impl Agent {
 
             let limit = (self.ctx.settings.context_window as f32
                 * self.ctx.settings.compact_threshold) as usize;
-            if compaction::total_tokens(&self.messages) > limit {
+            if self.context_tokens() > limit {
                 if let Err(e) = self.compact(None).await {
                     self.emit(AgentEvent::Notice {
                         message: format!("auto-compaction failed: {e}"),
@@ -215,12 +298,35 @@ impl Agent {
                 messages: self.messages.clone(),
                 tools: self.tool_specs(),
                 max_tokens: self.ctx.settings.max_output_tokens,
+                cache_key: self
+                    .session
+                    .as_ref()
+                    .map(|s| format!("{}:{}", s.id, self.name)),
             };
-            let resp = tokio::select! {
-                r = self.provider.complete(&req) => r?,
-                _ = self.ctx.cancel.cancelled() => return Err(anyhow!("interrupted")),
+            let resp = if self.ctx.settings.stream {
+                let events = self.ctx.events.clone();
+                let agent = self.name.clone();
+                let on = move |d: crate::providers::StreamDelta| match d {
+                    crate::providers::StreamDelta::Text(text) => events(AgentEvent::TextDelta {
+                        agent: agent.clone(),
+                        text,
+                    }),
+                    crate::providers::StreamDelta::Reset => events(AgentEvent::StreamReset {
+                        agent: agent.clone(),
+                    }),
+                };
+                tokio::select! {
+                    r = self.provider.stream(&req, &on) => r?,
+                    _ = self.ctx.cancel.cancelled() => return Err(anyhow!("interrupted")),
+                }
+            } else {
+                tokio::select! {
+                    r = self.provider.complete(&req) => r?,
+                    _ = self.ctx.cancel.cancelled() => return Err(anyhow!("interrupted")),
+                }
             };
             self.usage += resp.usage;
+            self.last_prompt_tokens = resp.usage.input_tokens as usize;
             self.emit(AgentEvent::Usage {
                 agent: self.name.clone(),
                 usage: resp.usage,
@@ -275,6 +381,32 @@ impl Agent {
                     self.push(Message::user_text("Your response was cut off by the output limit. Continue exactly where you left off."));
                     continue;
                 }
+                // Configured checks (lint, type-check, tests) on what was edited; failures go back
+                // to the agent. Bounded so a check that can't pass doesn't loop forever.
+                if !self.edited.is_empty() && check_rounds < 3 {
+                    let root = self.ctx.cwd.clone();
+                    let edited = std::mem::take(&mut self.edited);
+                    let todo = crate::checks::select(
+                        &self.ctx.settings.checks,
+                        crate::config::CheckWhen::BeforeFinish,
+                        &edited,
+                        &root,
+                    );
+                    if !todo.is_empty() {
+                        let results = crate::checks::run(&todo, &self.ctx, &self.name).await;
+                        if let Some(fb) = crate::checks::feedback(&results) {
+                            check_rounds += 1;
+                            // Re-check the same files after the fix.
+                            self.edited = edited;
+                            self.push(Message::user_text(format!(
+                                "{fb}\nThese automatic checks failed after your changes. Fix the problems (don't disable or skip the checks), then finish."
+                            )));
+                            continue;
+                        }
+                    }
+                } else if check_rounds >= 3 {
+                    self.edited.clear();
+                }
                 // Stop hook can deterministically force the agent to keep going (e.g. until tests pass).
                 let event = if self.ctx.depth > 0 {
                     "SubagentStop"
@@ -300,7 +432,47 @@ impl Agent {
                 return Ok(text);
             }
 
-            let results = self.execute_calls(calls).await;
+            let edits_before = self.edited.len();
+            let mut results = self.execute_calls(calls).await;
+            if self.edited.len() > edits_before {
+                let batch: Vec<std::path::PathBuf> = self.edited[edits_before..].to_vec();
+                let todo = crate::checks::select(
+                    &self.ctx.settings.checks,
+                    crate::config::CheckWhen::AfterEdit,
+                    &batch,
+                    &self.ctx.cwd,
+                );
+                if !todo.is_empty() {
+                    let r = crate::checks::run(&todo, &self.ctx, &self.name).await;
+                    if let Some(fb) = crate::checks::feedback(&r) {
+                        results.push(ContentBlock::Text {
+                            text: format!("{fb}Automatic checks found problems after these edits."),
+                        });
+                    }
+                }
+                // Compiler errors from the language server, so mistakes surface immediately.
+                if let Some(lsp) = self.ctx.lsp.clone() {
+                    if let Some(errs) = lsp.errors_after_edit(&batch).await {
+                        let id = format!("diag_{}", uuid::Uuid::new_v4().simple());
+                        self.emit(AgentEvent::ToolStart {
+                            agent: self.name.clone(),
+                            id: id.clone(),
+                            name: "Diagnostics".into(),
+                            input: json!({"files": batch.iter().map(|p| crate::lsp::rel(&self.ctx.cwd, p)).collect::<Vec<_>>()}),
+                        });
+                        self.emit(AgentEvent::ToolEnd {
+                            agent: self.name.clone(),
+                            id,
+                            name: "Diagnostics".into(),
+                            output: errs.clone(),
+                            is_error: true,
+                        });
+                        results.push(ContentBlock::Text {
+                            text: format!("<diagnostics source=\"language server\">\n{errs}\n</diagnostics>\nThe language server reports these errors in the files you just changed. Fix them unless they are expected mid-refactor."),
+                        });
+                    }
+                }
+            }
             self.push(Message {
                 role: Role::User,
                 content: results,
@@ -339,6 +511,19 @@ impl Agent {
         };
         let mut blocks = vec![];
         for ((id, name, input), mut out) in calls.into_iter().zip(outputs) {
+            if !out.is_error {
+                if let Some(t) = self.tools.iter().find(|t| t.name() == name) {
+                    if t.kind() == crate::security::permissions::ToolKind::Edit {
+                        for subj in t.subjects(&input, &self.ctx) {
+                            if let crate::security::permissions::Subject::Path(p) = subj {
+                                if !self.edited.contains(&p) {
+                                    self.edited.push(p);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // Self-correction: nudge when the same call keeps failing.
             let key = format!("{name}:{input}");
             if out.is_error {
@@ -376,7 +561,18 @@ impl Agent {
         }
         let ctx = &self.ctx;
         let subject = tool.subject(&input, ctx);
-        let mut decision = ctx.perms.evaluate(name, tool.kind(), &subject);
+        // Every subject is checked; the strictest answer wins (any deny, else any ask).
+        let mut decision = Decision::Allow;
+        for subj in tool.subjects(&input, ctx) {
+            match ctx.perms.evaluate(name, tool.kind(), &subj) {
+                Decision::Deny(r) => {
+                    decision = Decision::Deny(r);
+                    break;
+                }
+                Decision::Ask(r) if decision == Decision::Allow => decision = Decision::Ask(r),
+                _ => {}
+            }
+        }
 
         match self
             .hooks

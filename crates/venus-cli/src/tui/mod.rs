@@ -227,6 +227,8 @@ struct App {
     ui: TuiUi,
     entries: Vec<Entry>,
     tool_at: HashMap<String, usize>,
+    /// Entry index of each agent's reply that is still streaming in.
+    streaming: HashMap<String, usize>,
     input: TextInput,
     /// Lines scrolled up from the bottom (0 = following the newest output).
     scroll: usize,
@@ -271,8 +273,50 @@ impl App {
 
     fn on_agent(&mut self, e: AgentEvent) {
         match e {
-            AgentEvent::AssistantText { agent, text } if !text.trim().is_empty() => {
-                self.push(&agent, Kind::Assistant(text))
+            AgentEvent::TextDelta { agent, text } => {
+                if let Some(&i) = self.streaming.get(&agent) {
+                    if let Some(Entry {
+                        kind: Kind::Assistant(t),
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        t.push_str(&text);
+                        self.entries[i].invalidate();
+                        return;
+                    }
+                }
+                self.streaming.insert(agent.clone(), self.entries.len());
+                self.push(&agent, Kind::Assistant(text));
+            }
+            AgentEvent::StreamReset { agent } => {
+                if let Some(i) = self.streaming.get(&agent).copied() {
+                    if let Some(Entry {
+                        kind: Kind::Assistant(t),
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        t.clear();
+                    }
+                    if let Some(e) = self.entries.get_mut(i) {
+                        e.invalidate();
+                    }
+                }
+            }
+            AgentEvent::AssistantText { agent, text } => {
+                if let Some(i) = self.streaming.remove(&agent) {
+                    if let Some(Entry {
+                        kind: Kind::Assistant(t),
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        *t = text;
+                        self.entries[i].invalidate();
+                        return;
+                    }
+                }
+                if !text.trim().is_empty() {
+                    self.push(&agent, Kind::Assistant(text))
+                }
             }
             AgentEvent::ToolStart {
                 agent,
@@ -280,6 +324,7 @@ impl App {
                 name,
                 input,
             } => {
+                self.streaming.remove(&agent);
                 if name == "TodoWrite" {
                     let items = input["todos"]
                         .as_array()
@@ -367,6 +412,7 @@ impl App {
                     }
                     _ => {
                         self.run_started.remove(&agent);
+                        self.streaming.remove(&agent);
                     }
                 }
                 if status == "stopped" && agent != "main" {
@@ -761,6 +807,7 @@ impl App {
             "/clear" => {
                 self.entries.clear();
                 self.tool_at.clear();
+                self.streaming.clear();
             }
             _ => {}
         }
@@ -1368,6 +1415,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         ui,
         entries: vec![],
         tool_at: HashMap::new(),
+        streaming: HashMap::new(),
         input: TextInput::default(),
         scroll: 0,
         expand: false,

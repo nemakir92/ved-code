@@ -77,6 +77,18 @@ const HIDDEN: &[&str] = &[
 ];
 
 /// Build the argv that runs `command` under the sandbox.
+/// Quote one argument for `sh -c`.
+pub fn shell_quote(a: &str) -> String {
+    if !a.is_empty()
+        && a.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./=:@+,".contains(&b))
+    {
+        a.to_string()
+    } else {
+        format!("'{}'", a.replace('\'', "'\\''"))
+    }
+}
+
 pub fn wrap(
     command: &str,
     cwd: &Path,

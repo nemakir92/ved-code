@@ -1,6 +1,7 @@
 //! `venus` — the Venus Code command-line interface.
 
 mod banner;
+mod eval;
 mod login;
 mod repl;
 mod session;
@@ -46,8 +47,11 @@ struct Cli {
     print: bool,
     #[arg(long, value_enum, default_value = "text")]
     output_format: OutputFormat,
+    /// With stream-json: also emit text_delta events while replies are being written
+    #[arg(long)]
+    include_partial_messages: bool,
     /// Model as provider/model, e.g. anthropic/claude-sonnet-5-5, openai/gpt-5, ollama/qwen2.5-coder:32b
-    #[arg(short, long)]
+    #[arg(short, long, global = true)]
     model: Option<String>,
     /// default | accept-edits | plan | bypass
     #[arg(long)]
@@ -89,6 +93,9 @@ struct Cli {
     /// Use the classic line-based prompt instead of the full-screen interface
     #[arg(long)]
     classic: bool,
+    /// Don't save this session to disk (used by `venus eval`)
+    #[arg(long, hide = true)]
+    no_session_persistence: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -123,6 +130,35 @@ enum Cmd {
         /// Reinstall even if already up to date
         #[arg(long)]
         force: bool,
+    },
+    /// Measure the agent on a task suite (`smoke` = built-in), or produce SWE-bench predictions
+    Eval {
+        /// Suite file (JSON) or `smoke`
+        suite: Option<String>,
+        /// Generate predictions for these SWE-bench instances (JSONL) instead
+        #[arg(long)]
+        swebench: Option<PathBuf>,
+        /// Only the first N SWE-bench instances
+        #[arg(long)]
+        limit: Option<usize>,
+        /// Run tasks whose id contains this (repeatable)
+        #[arg(long = "task")]
+        only: Vec<String>,
+        /// Tasks in parallel
+        #[arg(short, long, default_value_t = 2)]
+        jobs: usize,
+        /// Run each task N times (pass rates over repeats)
+        #[arg(long, default_value_t = 1)]
+        repeat: usize,
+        /// Output directory (default: ./venus-eval-<suite>-<time>)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Keep the working directories of passing runs too
+        #[arg(long)]
+        keep: bool,
+        /// Apply each task's reference solution instead of running the agent (validates a suite)
+        #[arg(long)]
+        oracle: bool,
     },
     /// Re-run a headless prompt on an interval (monitoring / babysitting loops)
     Loop {
@@ -175,6 +211,7 @@ fn options(
     o.dangerously_skip_sandbox = cli.dangerously_skip_sandbox;
     o.worktree = cli.worktree.clone();
     o.max_turns = cli.max_turns;
+    o.persist_session = !cli.no_session_persistence;
     o.cancel = cancel;
     o
 }
@@ -188,8 +225,17 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
             .unwrap_or_default(),
     );
     let tr = tracker.clone();
+    let partial = cli.include_partial_messages;
     let events: venus_core::tools::EventSink = Arc::new(move |e: AgentEvent| {
         tr.on_event(&e);
+        if !partial
+            && matches!(
+                e,
+                AgentEvent::TextDelta { .. } | AgentEvent::StreamReset { .. }
+            )
+        {
+            return;
+        }
         match fmt {
             OutputFormat::StreamJson => {
                 println!("{}", serde_json::to_string(&e).unwrap_or_default())
@@ -464,6 +510,31 @@ async fn real_main(cli: Cli) -> Result<i32> {
         Some(Cmd::Doctor) => {
             doctor(&cwd).await?;
             return Ok(0);
+        }
+        Some(Cmd::Eval {
+            suite,
+            swebench,
+            limit,
+            only,
+            jobs,
+            repeat,
+            out,
+            keep,
+            oracle,
+        }) => {
+            let opts = eval::Opts {
+                oracle: *oracle,
+                model: cli.model.clone(),
+                jobs: *jobs,
+                repeat: *repeat,
+                out: out.clone(),
+                keep: *keep,
+                only: only.clone(),
+            };
+            return match swebench {
+                Some(p) => eval::swebench(p, *limit, opts).await,
+                None => eval::run(suite.as_deref().unwrap_or("smoke"), opts).await,
+            };
         }
         Some(Cmd::Login { provider }) => return login::login(provider.clone()).await,
         Some(Cmd::Logout { provider }) => return login::logout(provider.clone()),

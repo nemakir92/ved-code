@@ -97,6 +97,12 @@ impl Tracker {
                 t.last_input = usage.input_tokens;
                 t.model = model.clone();
             }
+            AgentEvent::TextDelta { agent, .. } => {
+                let t = g.threads.entry(agent.clone()).or_insert_with(sub);
+                if t.activity != "Writing" {
+                    t.activity = "Writing".into();
+                }
+            }
             AgentEvent::Done { agent, .. } => {
                 if let Some(t) = g.threads.get_mut(agent) {
                     if t.kind == "subagent" {
@@ -203,6 +209,37 @@ pub fn short_input(name: &str, input: &serde_json::Value) -> String {
         "SendMessage" => pick("to").map(|t| format!("→ {t}")),
         "TeamTaskCreate" => pick("title"),
         "TodoWrite" => Some("updating todos".to_string()),
+        "Check" => pick("command"),
+        "Diagnostics" => input.get("files").and_then(|f| f.as_array()).map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        }),
+        "Lsp" => Some(format!(
+            "{} {}{}",
+            pick("operation").unwrap_or_default(),
+            pick("file_path").unwrap_or_default(),
+            pick("symbol").map(|s| format!(" {s}")).unwrap_or_default()
+        )),
+        "Symbols" => pick("query").or(pick("path")),
+        "ApplyPatch" => {
+            let p = pick("patch").unwrap_or_default();
+            let files: Vec<&str> = p
+                .lines()
+                .filter_map(|l| {
+                    l.strip_prefix("*** Update File: ")
+                        .or_else(|| l.strip_prefix("*** Add File: "))
+                        .or_else(|| l.strip_prefix("*** Delete File: "))
+                        .or_else(|| l.strip_prefix("+++ b/"))
+                })
+                .collect();
+            Some(if files.is_empty() {
+                "patch".into()
+            } else {
+                files.join(", ")
+            })
+        }
         "MultiEdit" => pick("file_path"),
         "TeamTaskClaim" | "TeamTaskUpdate" => input.get("id").map(|i| {
             format!(

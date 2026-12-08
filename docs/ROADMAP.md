@@ -4,9 +4,9 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 
 | # | Capability | Status | Where / how |
 |---|---|---|---|
-| 1 | Multi-file codebase editing and refactoring | ✅ | `Read`/`Write`/`Edit`/`Glob`/`Grep`; read-before-write and stale-file protection; diffs in results |
+| 1 | Multi-file codebase editing and refactoring | ✅ | `Read`/`Write`/`Edit`/`ApplyPatch` (atomic multi-file)/`Glob`/`Grep`/`Symbols`/`Lsp`; read-before-write and stale-file protection; diffs in results |
 | 2 | Autonomous shell, build and test execution | ✅ | `Bash` tool (sandboxed, timeouts, cancellation), allow-rules for unattended runs |
-| 3 | Iterative error debugging and self-correction | ✅ | Errors returned to the model, nudge after 3 identical failures, max-token continuation, `Stop` hooks that keep going until checks pass |
+| 3 | Iterative error debugging and self-correction | ✅ | Errors returned to the model, nudge after 3 identical failures, max-token continuation, language-server errors after every edit, configured `checks` that must pass before finishing, `Stop` hooks |
 | 4 | Read-only planning and automated code review | ✅ | `plan` mode + `ExitPlanMode` approval, `/review`, `/security-review`, reviewer subagents |
 | 5 | Sandboxed execution and configurable permission modes | ✅ | 4 modes, allow/ask/deny rules, bubblewrap / Seatbelt sandbox, hard guards |
 | 6 | Full Git workflow and pull request automation | ✅ | `/commit`, `/pr` (gh / glab), git safety prompt, push/force-push guards, CI review pipelines |
@@ -35,8 +35,15 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * `venus login / logout / auth` with OS keychain storage (0600-file fallback) and key verification.
 * First-run setup wizard (`venus setup`): provider, key, model, system check.
 
+## v0.5: provable quality (Tier 2) ✅
+* **Eval harness** `venus eval`: JSON task suites with hidden tests, sandboxed checks, parallel runs, repeats, oracle mode, results.jsonl + summary.md; built-in `smoke` suite; SWE-bench predictions; Terminal-Bench 2.0 via a Harbor adapter.
+* **LSP + code index**: `Lsp` tool (diagnostics, definition, references, hover, symbols, workspace symbols) over sandboxed language servers, compiler errors after every edit, `Symbols` repo index.
+* **Patch edits + check loop**: atomic multi-file `ApplyPatch` (envelope and unified-diff formats), `checks` that run after edits and feed failures back.
+* **Context tuning**: tool-schema cache breakpoint, OpenAI `prompt_cache_key`, staged compaction using exact token counts, working set kept across summaries, small-model routing for summaries and `model: small` subagents.
+* **Streaming** replies over SSE with mid-stream recovery.
+
 ## Phase 2: richer local agent
-* **Streaming responses** (SSE for Anthropic and OpenAI) and extended thinking / reasoning-effort controls. Phase 1 receives each response whole and shows a spinner meanwhile.
+* ~~Streaming responses~~ (shipped in v0.5). Next: extended thinking / reasoning-effort controls.
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.
 * **Voice:** push-to-talk in the REPL. Audio is captured with `cpal` and transcribed by local whisper.cpp (private by default) or a provider STT endpoint. Voice commands go into the same steering queue, and replies can be spoken through TTS.
 * **Native browser tool:** a headless Chromium driven over CDP (`chromiumoxide`) with `navigate`, `click`, `type`, `screenshot`, DOM snapshot and console/network logs, so the agent can check UI changes against a local dev server. It sits under a separate `Browser` permission kind with a domain allow-list.

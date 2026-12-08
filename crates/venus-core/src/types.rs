@@ -136,6 +136,19 @@ pub struct ModelResponse {
     pub usage: Usage,
 }
 
+impl ModelResponse {
+    /// All text blocks joined.
+    pub fn text(&self) -> String {
+        self.content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Text { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CompletionRequest {
     pub model: String,
@@ -143,6 +156,8 @@ pub struct CompletionRequest {
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,
     pub max_tokens: u32,
+    /// Stable id for this conversation, so providers can route repeated prefixes to a cache.
+    pub cache_key: Option<String>,
 }
 
 /// Events emitted by the agent. Every surface (CLI, headless JSON, SDKs, IDE bridges)
@@ -158,6 +173,16 @@ pub enum AgentEvent {
     AssistantText {
         agent: String,
         text: String,
+    },
+    /// Part of a reply still being written (only when streaming). `AssistantText` follows with
+    /// the whole text.
+    TextDelta {
+        agent: String,
+        text: String,
+    },
+    /// The stream restarted after a network hiccup: discard the partial text shown so far.
+    StreamReset {
+        agent: String,
     },
     ToolStart {
         agent: String,

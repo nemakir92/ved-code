@@ -111,6 +111,35 @@ fn default_hook_timeout() -> u64 {
     60
 }
 
+/// A command run automatically after the agent edits files (lint, type-check, tests). Failures are
+/// shown to the agent, which fixes them before it finishes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CheckConfig {
+    pub name: String,
+    pub command: String,
+    /// Globs (relative to the project root) of files that trigger this check. Empty = any edit.
+    #[serde(default)]
+    pub paths: Vec<String>,
+    /// "before_finish" (default): once, when the agent thinks it is done.
+    /// "after_edit": after every batch of edits (keep these fast).
+    #[serde(default)]
+    pub when: CheckWhen,
+    #[serde(default = "default_check_timeout")]
+    pub timeout_secs: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckWhen {
+    #[default]
+    BeforeFinish,
+    AfterEdit,
+}
+
+fn default_check_timeout() -> u64 {
+    300
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookMatcher {
     /// Regex matched against the tool name (PreToolUse/PostToolUse). Empty = all.
@@ -165,6 +194,16 @@ pub struct Settings {
     pub pricing: BTreeMap<String, crate::pricing::Price>,
     /// Check GitHub for a newer release at most once a day (interactive sessions only).
     pub update_check: bool,
+    /// Show replies as they are written (server-sent events). Off: wait for the whole reply.
+    pub stream: bool,
+    /// Automatic lint / type-check / test commands after edits.
+    pub checks: Vec<CheckConfig>,
+    /// Use language servers (diagnostics after edits, the Lsp tool).
+    pub lsp: bool,
+    /// Extra or overriding language servers, by name.
+    pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
+    /// How long to wait for a language server's diagnostics after an edit.
+    pub lsp_wait_ms: u64,
 }
 
 impl Default for Settings {
@@ -247,6 +286,11 @@ impl Default for Settings {
             mcp_servers: BTreeMap::new(),
             pricing: BTreeMap::new(),
             update_check: true,
+            stream: true,
+            checks: vec![],
+            lsp: true,
+            lsp_servers: BTreeMap::new(),
+            lsp_wait_ms: 3000,
         }
     }
 }
@@ -272,6 +316,13 @@ pub struct SettingsLayer {
     #[serde(default)]
     pub pricing: BTreeMap<String, crate::pricing::Price>,
     pub update_check: Option<bool>,
+    pub stream: Option<bool>,
+    #[serde(default)]
+    pub checks: Vec<CheckConfig>,
+    pub lsp: Option<bool>,
+    #[serde(default)]
+    pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
+    pub lsp_wait_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -306,6 +357,15 @@ impl Settings {
         }
         if let Some(v) = l.compact_threshold {
             self.compact_threshold = v.clamp(0.3, 0.95);
+        }
+        if let Some(v) = l.stream {
+            self.stream = v;
+        }
+        if let Some(v) = l.lsp {
+            self.lsp = v;
+        }
+        if let Some(v) = l.lsp_wait_ms {
+            self.lsp_wait_ms = v.min(30_000);
         }
         // Prices only affect the cost display, so any layer may set them.
         self.pricing.extend(l.pricing);
@@ -388,12 +448,44 @@ impl Settings {
                         .into(),
                 );
             }
+            if !l.checks.is_empty() {
+                warnings.push(
+                    "project checks are disabled until you trust this project (`venus trust`)"
+                        .into(),
+                );
+            }
+            if !l.lsp_servers.is_empty() {
+                warnings.push(
+                    "project language servers are disabled until you trust this project (`venus trust`)"
+                        .into(),
+                );
+            }
         } else {
+            self.lsp_servers.extend(l.lsp_servers);
+            for c in l.checks {
+                self.checks.retain(|x| x.name != c.name);
+                self.checks.push(c);
+            }
             for (k, v) in l.hooks {
                 self.hooks.entry(k).or_default().extend(v);
             }
             self.mcp_servers.extend(l.mcp_servers);
         }
+    }
+
+    /// The model for cheap side work (compaction summaries, `model: small` subagents):
+    /// `small_model` if set, else the provider's small sibling of the main model.
+    pub fn effective_small_model(&self) -> Option<String> {
+        if let Some(s) = &self.small_model {
+            return (!s.is_empty() && s != "none").then(|| s.clone());
+        }
+        let (p, m) = Self::provider_and_model(&self.model);
+        let kind = self.providers.get(&p).map(|c| c.kind.clone());
+        if kind == Some(ProviderKind::Anthropic) && m.starts_with("claude-") && !m.contains("haiku")
+        {
+            return Some(format!("{p}/claude-haiku-5-5"));
+        }
+        None
     }
 
     pub fn provider_and_model(spec: &str) -> (String, String) {
@@ -621,5 +713,27 @@ mod compat_tests {
         let sub = root.join("a/b");
         std::fs::create_dir_all(&sub).unwrap();
         assert_eq!(find_project_root(&sub), root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_model_routing() {
+        let mut s = Settings::default();
+        assert_eq!(
+            s.effective_small_model().as_deref(),
+            Some("anthropic/claude-haiku-5-5")
+        );
+        s.model = "anthropic/claude-haiku-5-5".into();
+        assert_eq!(s.effective_small_model(), None);
+        s.model = "openai/gpt-5.5".into();
+        assert_eq!(s.effective_small_model(), None);
+        s.small_model = Some("openai/gpt-5.4".into());
+        assert_eq!(s.effective_small_model().as_deref(), Some("openai/gpt-5.4"));
+        s.small_model = Some("none".into());
+        assert_eq!(s.effective_small_model(), None);
     }
 }

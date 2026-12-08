@@ -68,3 +68,12 @@ Teammates are ordinary agents under the same controls. They inherit the permissi
 * There is no native Windows sandbox yet. On Windows, run Venus inside WSL2 with bubblewrap.
 * Read-only tools (`Read`, `Grep`) run in-process rather than in the sandbox. They are constrained by the path policy instead.
 * MCP servers run unsandboxed with a scrubbed environment. Only configure servers you trust, and use `deny` rules for dangerous tools.
+
+## Code intelligence, checks and evals (v0.5)
+
+* **Language servers** can execute project code (build scripts, proc macros, plugins), so they run inside the same OS sandbox as shell commands, with a scrubbed environment and no network. Servers configured in a project's settings apply only after the project is trusted.
+* **Checks** (`checks` in settings) run sandboxed like `Bash` and, from project settings, only once the project is trusted. Their output is redacted before the model sees it.
+* **ApplyPatch** permission-checks every file it touches (protected paths such as `.git/` and `.venus/settings*` are refused in every mode), requires each changed file to have been read and be unchanged since, and either applies all files or none.
+* **venus eval** runs the agent in bypass mode only inside throwaway task directories, with the OS sandbox on. Hidden tests are written after the agent stops, and check commands, which execute agent-written code, run in the sandbox without network. Setup commands come from the suite author and run unsandboxed, so only run suites you trust.
+* **Streaming** keeps the same transport security as before (rustls, OS certificates, proxy support); a dropped stream is retried from the start and the partial text is discarded.
+

@@ -126,6 +126,7 @@ impl SubagentFactory {
         use_worktree: bool,
         parent: &ToolCtx,
         teammate: bool,
+        model: Option<&str>,
     ) -> Result<(Agent, Option<worktree::Worktree>)> {
         let def = match agent_type {
             Some(t) => Some(
@@ -138,10 +139,20 @@ impl SubagentFactory {
             ),
             None => None,
         };
-        let spec = def
-            .as_ref()
-            .and_then(|d| d.model.clone())
-            .unwrap_or_else(|| self.parent_spec.clone());
+        // Routing: "small" → the configured small model, "main"/"inherit" → the parent's model,
+        // anything else in an agent definition → that model. The model can only choose between
+        // main and small; arbitrary models come from definitions the user wrote.
+        let wanted = model
+            .map(String::from)
+            .or_else(|| def.as_ref().and_then(|d| d.model.clone()));
+        let spec = match wanted.as_deref() {
+            Some("small") | Some("haiku") => self
+                .settings
+                .effective_small_model()
+                .unwrap_or_else(|| self.parent_spec.clone()),
+            None | Some("main") | Some("inherit") => self.parent_spec.clone(),
+            Some(m) => m.to_string(),
+        };
         let (provider, model) = self.provider_for(&spec)?;
         let team_tools: Vec<&str> = vec![
             "SpawnTeammate",
@@ -189,6 +200,8 @@ impl SubagentFactory {
             ctx.cancel = Cancel::default();
         }
         let wt = if use_worktree {
+            // Language servers are rooted at the main checkout, not this worktree.
+            ctx.lsp = None;
             let w = worktree::create(&parent.cwd, &label.replace(':', "-"))?;
             let p = &self.settings.permissions;
             ctx.perms = Arc::new(PermissionEngine::new(
@@ -256,13 +269,21 @@ impl SubagentRunner for SubagentFactory {
         prompt_text: String,
         use_worktree: bool,
         parent: &ToolCtx,
+        model: Option<String>,
     ) -> Result<String> {
         let label = format!(
             "{}:{}",
             agent_type.as_deref().unwrap_or("task"),
             description
         );
-        let (mut agent, wt) = self.prepare(&agent_type, label, use_worktree, parent, false)?;
+        let (mut agent, wt) = self.prepare(
+            &agent_type,
+            label,
+            use_worktree,
+            parent,
+            false,
+            model.as_deref(),
+        )?;
         let res = agent
             .run(vec![crate::types::ContentBlock::Text { text: prompt_text }])
             .await;
@@ -280,7 +301,7 @@ impl SubagentRunner for SubagentFactory {
         worktree: bool,
         parent: &ToolCtx,
     ) -> Result<(Agent, Option<worktree::Worktree>)> {
-        self.prepare(&agent_type, name.to_string(), worktree, parent, true)
+        self.prepare(&agent_type, name.to_string(), worktree, parent, true, None)
     }
 }
 
@@ -373,10 +394,10 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     }
 
     let (provider, model) = providers::build(&settings, &settings.model)?;
-    let small = match &settings.small_model {
-        Some(s) => Some(providers::build(&settings, s)?),
-        None => None,
-    };
+    // A small model that can't be built (e.g. no key for its provider) just falls back to main.
+    let small = settings
+        .effective_small_model()
+        .and_then(|s| providers::build(&settings, &s).ok());
 
     let pdir = project_dir(&project_root);
     let session = if opts.persist_session {
@@ -429,7 +450,16 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     );
     team.set_events(opts.events.clone());
     team.register(crate::team::LEAD, "lead", opts.cancel.clone(), None);
+    let lsp = settings.lsp.then(|| {
+        Arc::new(crate::lsp::LspManager::new(
+            cwd.clone(),
+            settings.clone(),
+            perms.paths.roots.clone(),
+            opts.dangerously_skip_sandbox,
+        ))
+    });
     let ctx = ToolCtx {
+        lsp,
         agent_name: "main".into(),
         cwd: cwd.clone(),
         project_dir: pdir.clone(),

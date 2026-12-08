@@ -97,6 +97,9 @@ impl Entry {
         expand: bool,
         frame: usize,
     ) -> Vec<Line<'static>> {
+        if matches!(&self.kind, Kind::Assistant(t) if t.trim().is_empty()) {
+            return vec![];
+        }
         let full = self.show(focus) == Show::Full;
         let key = Key {
             width,
@@ -423,7 +426,7 @@ fn tool_output(name: &str, o: &str, is_error: bool, w: usize, expand: bool) -> V
             Span::styled("(no output)", dim),
         ])];
     }
-    let is_diff = matches!(name, "Edit" | "Write" | "MultiEdit") && !is_error;
+    let is_diff = matches!(name, "Edit" | "Write" | "MultiEdit" | "ApplyPatch") && !is_error;
     let all: Vec<&str> = body.lines().collect();
     let limit = if expand {
         600

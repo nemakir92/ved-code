@@ -5,7 +5,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::{http_client, post_json_with_retry, Provider};
+use super::{http_client, post_json_with_retry, sse, Provider, StreamDelta};
 use crate::config::ProviderConfig;
 use crate::types::*;
 
@@ -105,13 +105,8 @@ pub fn to_wire(system: &str, messages: &[Message]) -> Vec<Value> {
     out
 }
 
-#[async_trait]
-impl Provider for OpenAiProvider {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    async fn complete(&self, req: &CompletionRequest) -> Result<ModelResponse> {
+impl OpenAiProvider {
+    fn body(&self, req: &CompletionRequest) -> Value {
         let tools: Vec<Value> = req
             .tools
             .iter()
@@ -128,27 +123,196 @@ impl Provider for OpenAiProvider {
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
         }
+        // OpenAI caches long prompt prefixes automatically; a stable key per conversation keeps
+        // requests that share a prefix on the same cache.
+        if let Some(k) = &req.cache_key {
+            if self.is_openai() {
+                body["prompt_cache_key"] = json!(k);
+            }
+        }
+        body
+    }
+
+    fn is_openai(&self) -> bool {
+        self.cfg
+            .base_url
+            .as_deref()
+            .map(|u| u.contains("api.openai.com"))
+            .unwrap_or(true)
+    }
+
+    fn url(&self) -> String {
         let base = self
             .cfg
             .base_url
             .clone()
             .unwrap_or_else(|| "https://api.openai.com/v1".into());
-        let url = format!("{}/chat/completions", base.trim_end_matches('/'));
-        let v = post_json_with_retry(
-            || {
-                let mut rb = self.http.post(&url);
-                if let Some(k) = &self.key {
-                    rb = rb.bearer_auth(k);
+        format!("{}/chat/completions", base.trim_end_matches('/'))
+    }
+
+    fn request(&self, url: &str) -> reqwest::RequestBuilder {
+        let mut rb = self.http.post(url);
+        if let Some(k) = &self.key {
+            rb = rb.bearer_auth(k);
+        }
+        for (h, val) in &self.cfg.extra_headers {
+            rb = rb.header(h, val);
+        }
+        rb
+    }
+
+    async fn stream_once(
+        &self,
+        url: &str,
+        body: &Value,
+        on: &(dyn Fn(StreamDelta) + Send + Sync),
+    ) -> Result<ModelResponse> {
+        let resp = sse::post_with_retry(|| self.request(url), body).await?;
+        if !sse::is_event_stream(&resp) {
+            let v: Value = resp.json().await?;
+            let r = parse_response(&v)?;
+            let t = r.text();
+            if !t.is_empty() {
+                on(StreamDelta::Text(t));
+            }
+            return Ok(r);
+        }
+        let mut rd = sse::SseReader::new(resp);
+        let mut acc = StreamAcc::default();
+        let mut done = false;
+        while let Some(f) = rd.next().await? {
+            if f.data.is_empty() {
+                continue;
+            }
+            if f.data.trim() == "[DONE]" {
+                done = true;
+                break;
+            }
+            let v: Value = serde_json::from_str(&f.data)
+                .map_err(|e| anyhow!("bad stream data ({e}): {}", super::truncate(&f.data, 200)))?;
+            if let Some(t) = acc.apply(&v)? {
+                on(StreamDelta::Text(t));
+            }
+        }
+        if !done && acc.finish.is_null() {
+            return Err(anyhow!(
+                "stream interrupted: ended before the reply finished"
+            ));
+        }
+        parse_response(&acc.into_value())
+    }
+}
+
+/// Builds a whole Chat Completions response from streamed chunks.
+#[derive(Default)]
+pub struct StreamAcc {
+    text: String,
+    calls: Vec<Value>,
+    finish: Value,
+    usage: Value,
+}
+
+impl StreamAcc {
+    pub fn apply(&mut self, v: &Value) -> Result<Option<String>> {
+        if let Some(err) = v.get("error") {
+            return Err(anyhow!(
+                "model API error: {}",
+                err["message"].as_str().unwrap_or(&err.to_string())
+            ));
+        }
+        if v["usage"].is_object() {
+            self.usage = v["usage"].clone();
+        }
+        let Some(ch) = v["choices"].get(0) else {
+            return Ok(None);
+        };
+        if !ch["finish_reason"].is_null() {
+            self.finish = ch["finish_reason"].clone();
+        }
+        let d = &ch["delta"];
+        if let Some(calls) = d["tool_calls"].as_array() {
+            for c in calls {
+                let i = c["index"].as_u64().unwrap_or(self.calls.len() as u64) as usize;
+                while self.calls.len() <= i {
+                    self.calls
+                        .push(json!({"id": null, "type":"function", "function": {"name": "", "arguments": ""}}));
                 }
-                for (h, val) in &self.cfg.extra_headers {
-                    rb = rb.header(h, val);
+                let slot = &mut self.calls[i];
+                if let Some(id) = c["id"].as_str() {
+                    slot["id"] = json!(id);
                 }
-                rb
-            },
-            &body,
-        )
-        .await?;
+                if let Some(n) = c["function"]["name"].as_str() {
+                    let cur = slot["function"]["name"].as_str().unwrap_or("").to_string();
+                    slot["function"]["name"] = json!(cur + n);
+                }
+                if let Some(a) = c["function"]["arguments"].as_str() {
+                    let cur = slot["function"]["arguments"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string();
+                    slot["function"]["arguments"] = json!(cur + a);
+                }
+            }
+        }
+        match d["content"].as_str() {
+            Some(t) if !t.is_empty() => {
+                self.text.push_str(t);
+                Ok(Some(t.to_string()))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub fn into_value(self) -> Value {
+        let mut msg = json!({"role":"assistant","content": self.text});
+        if !self.calls.is_empty() {
+            msg["tool_calls"] = Value::Array(self.calls);
+        }
+        json!({"choices":[{"message": msg, "finish_reason": self.finish}], "usage": self.usage})
+    }
+}
+
+#[async_trait]
+impl Provider for OpenAiProvider {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    async fn complete(&self, req: &CompletionRequest) -> Result<ModelResponse> {
+        let url = self.url();
+        let body = self.body(req);
+        let v = post_json_with_retry(|| self.request(&url), &body).await?;
         parse_response(&v)
+    }
+
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on: &(dyn Fn(StreamDelta) + Send + Sync),
+    ) -> Result<ModelResponse> {
+        let url = self.url();
+        let mut body = self.body(req);
+        body["stream"] = json!(true);
+        body["stream_options"] = json!({"include_usage": true});
+        let mut attempt = 0;
+        loop {
+            match self.stream_once(&url, &body, on).await {
+                Ok(r) => return Ok(r),
+                // Some compatible servers reject stream_options; drop it and try again.
+                Err(e)
+                    if body.get("stream_options").is_some()
+                        && format!("{e}").contains("stream_options") =>
+                {
+                    body.as_object_mut().map(|o| o.remove("stream_options"));
+                }
+                Err(e) if attempt < 2 && super::retryable_stream_error(&e) => {
+                    attempt += 1;
+                    on(StreamDelta::Reset);
+                    tokio::time::sleep(std::time::Duration::from_millis(1000 * attempt)).await;
+                }
+                Err(e) => return Err(e),
+            }
+        }
     }
 }
 
@@ -201,4 +365,36 @@ pub fn parse_response(v: &Value) -> Result<ModelResponse> {
         stop_reason,
         usage,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_accumulates_text_tool_calls_and_usage() {
+        let chunks = [
+            json!({"choices":[{"delta":{"role":"assistant","content":"Hi "}}]}),
+            json!({"choices":[{"delta":{"content":"there"}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"Bash","arguments":"{\"comm"}}]}}]}),
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"and\":\"ls\"}"}}]}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"tool_calls"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":40}}}),
+        ];
+        let mut acc = StreamAcc::default();
+        let mut shown = String::new();
+        for c in &chunks {
+            if let Some(t) = acc.apply(c).unwrap() {
+                shown += &t;
+            }
+        }
+        assert_eq!(shown, "Hi there");
+        let r = parse_response(&acc.into_value()).unwrap();
+        assert_eq!(r.stop_reason, StopReason::ToolUse);
+        assert!(
+            matches!(&r.content[1], ContentBlock::ToolUse { id, input, .. } if id == "c1" && input["command"] == "ls")
+        );
+        assert_eq!(r.usage.cache_read_tokens, 40);
+        assert_eq!(r.usage.output_tokens, 7);
+    }
 }

@@ -4,32 +4,125 @@
   "max_turns": 80,
   "context_window": 200000,
   "compact_threshold": 0.8,
-
   "providers": {
-    "ollama": { "kind": "openai", "base_url": "http://localhost:11434/v1" },
-    "corp":   { "kind": "openai", "base_url": "https://llm.internal.example/v1", "api_key_env": "CORP_LLM_KEY" }
+    "ollama": {
+      "kind": "openai",
+      "base_url": "http://localhost:11434/v1"
+    },
+    "corp": {
+      "kind": "openai",
+      "base_url": "https://llm.internal.example/v1",
+      "api_key_env": "CORP_LLM_KEY"
+    }
   },
-
   "permissions": {
     "mode": "default",
-    "allow": ["Bash(cargo build:*)", "Bash(cargo test:*)", "Bash(npm run lint)", "Bash(npm test:*)", "WebFetch(domain:docs.rs)", "mcp__playwright"],
-    "ask":   ["Bash(docker:*)"],
-    "deny":  ["Read(./secrets/**)", "Edit(./migrations/**)", "Bash(curl:*)", "Bash(wget:*)"],
+    "allow": [
+      "Bash(cargo build:*)",
+      "Bash(cargo test:*)",
+      "Bash(npm run lint)",
+      "Bash(npm test:*)",
+      "WebFetch(domain:docs.rs)",
+      "mcp__playwright"
+    ],
+    "ask": [
+      "Bash(docker:*)"
+    ],
+    "deny": [
+      "Read(./secrets/**)",
+      "Edit(./migrations/**)",
+      "Bash(curl:*)",
+      "Bash(wget:*)"
+    ],
     "additional_directories": []
   },
-
-  "sandbox": { "mode": "auto", "network": false, "writable_paths": ["~/.cache", "~/.cargo/registry", "~/.npm"] },
-  "env": { "passthrough": ["GITHUB_TOKEN"] },
-
-  "hooks": {
-    "PreToolUse":  [{ "matcher": "Bash", "hooks": [{ "command": "examples/project/.venus/hooks/vet-command.sh" }] }],
-    "PostToolUse": [{ "matcher": "Write|Edit", "hooks": [{ "command": "examples/project/.venus/hooks/format.sh", "timeout_secs": 30 }] }],
-    "Stop":        [{ "hooks": [{ "command": "examples/project/.venus/hooks/require-tests.sh", "timeout_secs": 300 }] }]
+  "sandbox": {
+    "mode": "auto",
+    "network": false,
+    "writable_paths": [
+      "~/.cache",
+      "~/.cargo/registry",
+      "~/.npm"
+    ]
   },
-
+  "env": {
+    "passthrough": [
+      "GITHUB_TOKEN"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "command": "examples/project/.venus/hooks/vet-command.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "command": "examples/project/.venus/hooks/format.sh",
+            "timeout_secs": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "examples/project/.venus/hooks/require-tests.sh",
+            "timeout_secs": 300
+          }
+        ]
+      }
+    ]
+  },
   "mcp_servers": {
-    "playwright": { "command": "npx", "args": ["-y", "@playwright/mcp@latest", "--headless"] },
-    "github":     { "url": "https://api.githubcopilot.com/mcp/", "headers": { "Authorization": "Bearer ${GITHUB_TOKEN}" } },
-    "demo":       { "command": "python3", "args": ["python/examples/echo_mcp_server.py"] }
-  }
+    "playwright": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@playwright/mcp@latest",
+        "--headless"
+      ]
+    },
+    "github": {
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_TOKEN}"
+      }
+    },
+    "demo": {
+      "command": "python3",
+      "args": [
+        "python/examples/echo_mcp_server.py"
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "tests",
+      "command": "cargo test -q",
+      "paths": [
+        "*.rs"
+      ]
+    },
+    {
+      "name": "types",
+      "command": "npx tsc --noEmit",
+      "paths": [
+        "*.ts",
+        "*.tsx"
+      ],
+      "when": "after_edit"
+    }
+  ],
+  "lsp": true,
+  "stream": true
 }

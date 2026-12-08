@@ -3,6 +3,9 @@
 pub mod anthropic;
 pub mod mock;
 pub mod openai;
+pub mod sse;
+
+pub use sse::StreamDelta;
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -16,6 +19,30 @@ use crate::types::{CompletionRequest, ModelResponse};
 pub trait Provider: Send + Sync {
     fn name(&self) -> &str;
     async fn complete(&self, req: &CompletionRequest) -> Result<ModelResponse>;
+    /// Like `complete`, calling `on` with text as it arrives. Providers without streaming
+    /// return the whole reply as one chunk.
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on: &(dyn Fn(StreamDelta) + Send + Sync),
+    ) -> Result<ModelResponse> {
+        let r = self.complete(req).await?;
+        let text = r.text();
+        if !text.is_empty() {
+            on(StreamDelta::Text(text));
+        }
+        Ok(r)
+    }
+}
+
+/// Whether a mid-stream error is worth starting the request again for.
+pub(crate) fn retryable_stream_error(e: &anyhow::Error) -> bool {
+    let s = format!("{e:#}").to_lowercase();
+    s.contains("stream interrupted")
+        || s.contains("stalled")
+        || s.contains("overloaded")
+        || s.contains("api_error")
+        || s.contains("rate_limit")
 }
 
 /// Resolve "provider/model" into a provider instance and the bare model id.

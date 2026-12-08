@@ -117,7 +117,7 @@ impl Tool for ReadTool {
 }
 
 /// Guard against clobbering: existing files must be read first and unchanged since.
-fn check_fresh(ctx: &ToolCtx, path: &PathBuf) -> Result<(), String> {
+pub(crate) fn check_fresh(ctx: &ToolCtx, path: &PathBuf) -> Result<(), String> {
     if !path.exists() {
         return Ok(());
     }

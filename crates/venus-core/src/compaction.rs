@@ -10,7 +10,7 @@ pub fn total_tokens(msgs: &[Message]) -> usize {
     msgs.iter().map(|m| m.approx_tokens()).sum()
 }
 
-fn elide_old_outputs(msgs: &mut [Message], keep_last: usize) {
+pub fn elide_old_outputs(msgs: &mut [Message], keep_last: usize) {
     let n = msgs.len();
     for m in msgs.iter_mut().take(n.saturating_sub(keep_last)) {
         for b in m.content.iter_mut() {
@@ -117,6 +117,7 @@ pub async fn compact(
         messages: vec![Message::user_text(prompt)],
         tools: vec![],
         max_tokens: 4000,
+        cache_key: None,
     };
     let summary = provider
         .complete(&req)

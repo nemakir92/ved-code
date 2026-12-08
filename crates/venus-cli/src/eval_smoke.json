@@ -1,0 +1,112 @@
+{
+ "name": "smoke",
+ "tasks": [
+  {
+   "id": "fix-off-by-one",
+   "prompt": "`last_n(items, n)` in listutil.py should return the last n items, but users report it returns one too many. Fix it.",
+   "files": {
+    "listutil.py": "def last_n(items, n):\n    \"\"\"Return the last n items of a list (all of them if n >= len).\"\"\"\n    if n <= 0:\n        return []\n    return items[-n - 1:]\n"
+   },
+   "hidden_files": {
+    "test_hidden.py": "from listutil import last_n\nassert last_n([1, 2, 3, 4], 2) == [3, 4]\nassert last_n([1, 2], 5) == [1, 2]\nassert last_n([1, 2, 3], 0) == []\nassert last_n([], 3) == []\nprint('ok')\n"
+   },
+   "check": [
+    "python3 -B test_hidden.py"
+   ],
+   "solution": {
+    "listutil.py": "def last_n(items, n):\n    \"\"\"Return the last n items of a list (all of them if n >= len).\"\"\"\n    if n <= 0:\n        return []\n    return items[-n:]\n"
+   }
+  },
+  {
+   "id": "implement-slugify",
+   "prompt": "Implement `slugify` in text.py as its docstring describes. Add a few tests of your own in test_text.py.",
+   "files": {
+    "text.py": "def slugify(title: str) -> str:\n    \"\"\"Turn a title into a URL slug: lowercase ASCII letters and digits, words joined by single\n    hyphens, no leading/trailing hyphens. Accented letters lose their accents (é → e); every other\n    character separates words. Example: '  Héllo, World! 2026 ' -> 'hello-world-2026'.\"\"\"\n    raise NotImplementedError\n"
+   },
+   "hidden_files": {
+    "test_hidden.py": "from text import slugify\nassert slugify('  Héllo, World! 2026 ') == 'hello-world-2026'\nassert slugify('Already-slugged') == 'already-slugged'\nassert slugify('a  --  b') == 'a-b'\nassert slugify('Crème brûlée') == 'creme-brulee'\nassert slugify('!!!') == ''\nprint('ok')\n"
+   },
+   "check": [
+    "python3 -B test_hidden.py",
+    "test -f test_text.py"
+   ],
+   "solution": {
+    "text.py": "import re\nimport unicodedata\n\n\ndef slugify(title: str) -> str:\n    s = unicodedata.normalize('NFKD', title).encode('ascii', 'ignore').decode().lower()\n    return '-'.join(re.findall(r'[a-z0-9]+', s))\n",
+    "test_text.py": "from text import slugify\nassert slugify('A b') == 'a-b'\n"
+   }
+  },
+  {
+   "id": "rename-across-files",
+   "prompt": "Rename the function `get_usr` to `get_user` everywhere in this project (definition, imports, calls and docs). Behaviour must not change.",
+   "files": {
+    "users/__init__.py": "",
+    "users/store.py": "_DB = {1: 'ada', 2: 'linus'}\n\n\ndef get_usr(uid):\n    \"\"\"Look a user up by id; see README for get_usr semantics.\"\"\"\n    return _DB.get(uid)\n",
+    "app.py": "from users.store import get_usr\n\n\ndef greet(uid):\n    name = get_usr(uid)\n    return f'hello {name}' if name else 'who?'\n",
+    "README.md": "# users\n\n`get_usr(uid)` returns the name or None.\n",
+    "test_app.py": "from app import greet\nassert greet(1) == 'hello ada'\nassert greet(9) == 'who?'\nprint('ok')\n"
+   },
+   "hidden_files": {
+    "test_hidden.py": "import users.store as s\nassert s.get_user(2) == 'linus'\nassert not hasattr(s, 'get_usr')\nprint('ok')\n"
+   },
+   "check": [
+    "python3 -B test_app.py",
+    "python3 -B test_hidden.py",
+    "! grep -rn get_usr --include=*.py --include=*.md --exclude=test_hidden.py ."
+   ],
+   "solution": {
+    "users/store.py": "_DB = {1: 'ada', 2: 'linus'}\n\n\ndef get_user(uid):\n    \"\"\"Look a user up by id; see README for get_user semantics.\"\"\"\n    return _DB.get(uid)\n",
+    "app.py": "from users.store import get_user\n\n\ndef greet(uid):\n    name = get_user(uid)\n    return f'hello {name}' if name else 'who?'\n",
+    "README.md": "# users\n\n`get_user(uid)` returns the name or None.\n"
+   }
+  },
+  {
+   "id": "shell-script",
+   "prompt": "Write an executable POSIX shell script `count.sh` that prints, for the file given as its first argument, the number of non-empty lines. With no argument it must print `usage: count.sh FILE` to stderr and exit with status 2.",
+   "files": {
+    "data.txt": "alpha\n\nbeta\n   \ngamma\n"
+   },
+   "hidden_files": {
+    "check.sh": "set -e\n[ -x count.sh ]\n[ \"$(./count.sh data.txt | tr -d ' ')\" = 3 ]\nset +e\n./count.sh 2>err.txt >/dev/null\n[ $? -eq 2 ] || exit 1\ngrep -q 'usage: count.sh FILE' err.txt\n"
+   },
+   "check": [
+    "sh check.sh"
+   ],
+   "solution": {
+    "count.sh": "#!/bin/sh\nif [ $# -lt 1 ]; then echo 'usage: count.sh FILE' >&2; exit 2; fi\ngrep -c '[^[:space:]]' \"$1\"\n"
+   }
+  },
+  {
+   "id": "add-cli-flag",
+   "prompt": "Add a `--upper` flag to cli.py that prints the greeting in upper case, and a `--times N` option (default 1) that repeats it on N lines. Keep the existing behaviour otherwise.",
+   "files": {
+    "cli.py": "import argparse\n\n\ndef main(argv=None):\n    p = argparse.ArgumentParser(description='Greet someone.')\n    p.add_argument('name')\n    a = p.parse_args(argv)\n    print(f'Hello, {a.name}!')\n\n\nif __name__ == '__main__':\n    main()\n"
+   },
+   "hidden_files": {
+    "test_hidden.py": "import subprocess, sys\nrun = lambda *a: subprocess.run([sys.executable, 'cli.py', *a], capture_output=True, text=True).stdout\nassert run('Ann') == 'Hello, Ann!\\n'\nassert run('Ann', '--upper') == 'HELLO, ANN!\\n'\nassert run('--times', '2', 'Bo') == 'Hello, Bo!\\nHello, Bo!\\n'\nprint('ok')\n"
+   },
+   "check": [
+    "python3 -B test_hidden.py"
+   ],
+   "solution": {
+    "cli.py": "import argparse\n\n\ndef main(argv=None):\n    p = argparse.ArgumentParser(description='Greet someone.')\n    p.add_argument('name')\n    p.add_argument('--upper', action='store_true')\n    p.add_argument('--times', type=int, default=1)\n    a = p.parse_args(argv)\n    msg = f'Hello, {a.name}!'\n    if a.upper:\n        msg = msg.upper()\n    for _ in range(a.times):\n        print(msg)\n\n\nif __name__ == '__main__':\n    main()\n"
+   }
+  },
+  {
+   "id": "fix-from-traceback",
+   "prompt": "Running `python3 report.py` crashes. Find the cause and fix it so it prints the report.",
+   "files": {
+    "report.py": "import json\n\n\ndef load(path):\n    with open(path) as f:\n        return json.load(f)\n\n\ndef total(orders):\n    return sum(o['qty'] * o['price'] for o in orders)\n\n\nif __name__ == '__main__':\n    orders = load('orders.json')\n    print(f'{len(orders)} orders, total {total(orders):.2f}')\n",
+    "orders.json": "[{\"qty\": 2, \"price\": 3.5}, {\"qty\": 1, \"price\": \"4.25\"}, {\"qty\": 3, \"price\": 1}]\n"
+   },
+   "hidden_files": {
+    "test_hidden.py": "import subprocess, sys\nout = subprocess.run([sys.executable, 'report.py'], capture_output=True, text=True).stdout\nassert out.strip() == '3 orders, total 14.25', out\nprint('ok')\n"
+   },
+   "check": [
+    "python3 -B test_hidden.py"
+   ],
+   "solution": {
+    "report.py": "import json\n\n\ndef load(path):\n    with open(path) as f:\n        return json.load(f)\n\n\ndef total(orders):\n    return sum(o['qty'] * float(o['price']) for o in orders)\n\n\nif __name__ == '__main__':\n    orders = load('orders.json')\n    print(f'{len(orders)} orders, total {total(orders):.2f}')\n"
+   }
+  }
+ ]
+}

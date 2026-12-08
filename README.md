@@ -86,7 +86,7 @@ Add your own endpoint in `~/.venus/settings.json`:
   "model": "corp/coder-large", "small_model": "corp/coder-small" }
 ```
 
-`small_model` is used for context compaction summaries. Check model ids against your provider's current list, since they change often. Local models need solid tool-calling support for agentic work.
+`small_model` handles cheap side work: compaction summaries and subagents started with `model: "small"` (or `model: small` in an agent definition). With an Anthropic main model it defaults to `claude-haiku-5-5`; set `"small_model": "none"` to always use the main model. Check model ids against your provider's current list, since they change often. Local models need solid tool-calling support for agentic work.
 
 ## Permission modes
 
@@ -126,13 +126,16 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 
 | | |
 |---|---|
-| **Coding tools** | `Read` (incl. images), `Write`, `Edit` (exact-match, with diff), `Glob`, `Grep` (ripgrep), `Bash`, `WebFetch`, `TodoWrite` |
+| **Coding tools** | `Read` (incl. images), `Write`, `Edit` (exact-match, with diff), `ApplyPatch` (several files in one atomic step, one approval with every diff), `Glob`, `Grep` (ripgrep), `Bash`, `WebFetch`, `TodoWrite` |
+| **Code intelligence** | `Lsp` asks the project's language server (rust-analyzer, pyright, typescript-language-server, gopls, clangd, or any you configure) for diagnostics, definitions, references, hover types and symbols. After every edit, compiler errors in the changed files are shown to the agent immediately. `Symbols` is a fast definition index of the repo that needs no language server |
+| **Automatic checks** | `checks` in settings run your lint, type-check or test commands after the agent edits matching files; failures go back to the agent, which must fix them before finishing |
+| **Streaming** | Replies appear as they are written (Anthropic and OpenAI-compatible SSE), with automatic recovery when a connection drops mid-reply |
 | **Self-correction** | Errors feed back into the loop. The agent is nudged after the same call fails 3 times, truncated output is continued automatically, and `Stop` hooks can keep the agent working until a check passes (e.g. tests) |
 | **Planning & review** | `plan` mode + `ExitPlanMode` approval, `/review`, `/security-review` (always read-only) |
 | **Git & PRs** | `/commit`, `/pr` (via `gh`/`glab`), git safety rules, `/snapshot` |
 | **Checkpoints** | Automatic per-prompt file checkpoints. `/checkpoints` and `/rewind N` restore files and conversation. `/snapshot` and `/restore` cover whole-tree git snapshots, including changes made by shell commands |
 | **Sessions** | JSONL transcripts. Resume with `-c` (latest) or `-r <id>`, and list them with `venus sessions` |
-| **Context** | Auto-compaction near the context limit (old output is trimmed first, then older turns are summarised). `/compact [focus]` compacts on demand and `/context` shows usage |
+| **Context** | Prompt caching (Anthropic cache breakpoints, OpenAI `prompt_cache_key`). Auto-compaction near the limit, measured with the provider's exact token count: old tool output is trimmed first (no model call), and only if that isn't enough are older turns summarised by the small model, keeping the todo list and the files in play. `/compact [focus]` compacts on demand and `/context` shows usage |
 | **Memory** | `VENUS.md` / `AGENTS.md` / `CLAUDE.md` instruction files (user, repo, nested directories, `VENUS.local.md`). Persistent memory comes from the `Memory` tool, `# note` lines in the REPL, and `/remember` |
 | **Extensibility** | Skills (`SKILL.md`), custom slash commands, subagent definitions, plugins, lifecycle hooks, MCP servers |
 | **Agent teams** | `SpawnTeammate` starts long-lived teammates that run **in parallel** with the main agent. They keep their own context and work a **shared task board** (create, claim, dependencies; finishing a task notifies its creator). They talk to each other, to `main` and to you via `SendMessage`. `/agent` lists and switches between agents while they run, and `/team` shows the board |
@@ -143,6 +146,44 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 | **Multimodal** | `--image shot.png`, `@screenshot.png` in prompts, and the agent can `Read` images |
 | **Headless / CI** | `-p`, `--output-format text|json|stream-json`, `--allowed-tools`, exit codes, `venus loop` for monitoring |
 | **SDKs** | Rust (`venus-code-core` crate) and Python (`python/venus_sdk`) |
+
+## Checks and language servers
+
+```json
+{
+  "checks": [
+    { "name": "types", "command": "cargo check -q", "paths": ["*.rs"], "when": "after_edit" },
+    { "name": "tests", "command": "cargo test -q", "paths": ["*.rs"] },
+    { "name": "lint",  "command": "npm run -s lint", "paths": ["web/**"] }
+  ],
+  "lsp_servers": { "deno": { "command": ["deno", "lsp"], "extensions": ["ts", "tsx"] } }
+}
+```
+
+* A check runs when the agent edited a file matching `paths` (any edit if empty). `when: "before_finish"` (the default) runs it once, when the agent thinks it is done; `after_edit` runs it after every batch of edits, so keep those fast. A failing check is shown to the agent, which fixes the problem and is checked again, up to 3 rounds.
+* Checks and language servers run inside the OS sandbox like the agent's own commands. In a project's `.venus/settings.json` they count as code execution, so they only apply once you trust the project.
+* Language servers are found automatically when installed (`rust-analyzer`, `pyright-langserver`, `basedpyright-langserver`, `pylsp`, `typescript-language-server`, `gopls`, `clangd`). Turn them off with `"lsp": false`; `lsp_wait_ms` (default 3000) is how long to wait for diagnostics after an edit.
+
+## Measuring quality: `venus eval`
+
+```bash
+venus eval smoke -m anthropic/claude-sonnet-5-5      # built-in suite of 6 small tasks
+venus eval my-suite.json -j 4 --repeat 3             # your own tasks, 3 attempts each
+venus eval my-suite.json --oracle                    # check the suite itself with its reference solutions
+venus eval --swebench lite.jsonl --limit 20 -m openai/gpt-5.5   # SWE-bench predictions
+```
+
+Each task runs in a fresh git repo through a headless `venus` (bypass mode, sandbox on). Hidden test files are added only after the agent finishes, then the task's `check` commands, run in the sandbox, decide pass or fail. Results land in `results.jsonl` and `summary.md`: pass rate, time, cost and tokens per task. A task looks like:
+
+```json
+{ "name": "mine", "tasks": [ {
+    "id": "fix-parser", "prompt": "The parser drops the last field of a CSV line. Fix it.",
+    "repo": "./fixtures/parser",            "setup": ["pip install -e ."],
+    "hidden_files": { "test_hidden.py": "…" }, "check": ["python -m pytest -q test_hidden.py"],
+    "solution": { "parser.py": "…" },       "timeout_secs": 900 } ] }
+```
+
+`--swebench` takes SWE-bench instance rows (JSONL), clones each repository at its base commit, lets the agent fix the issue and writes `predictions.jsonl` for the official harness (`python -m swebench.harness.run_evaluation …`), which grades the patches in its own containers. For **Terminal-Bench 2.0**, `python/venus_sdk/harbor_agent.py` plugs Venus into the Harbor runner: `harbor run -d terminal-bench@2.0 --agent-import-path venus_sdk.harbor_agent:VenusAgent -m anthropic/claude-sonnet-5-5`.
 
 ## Agent teams
 
@@ -231,7 +272,7 @@ venus -p "Fix lint errors" --permission-mode accept-edits --allowed-tools "Bash(
 venus loop --every 900 "Check CI status of my open PRs and summarise failures"
 ```
 
-Headless runs never prompt: anything that would ask is denied unless a rule allows it. JSON results include `usage` and `total_cost_usd`. Ready-made pipelines live in `examples/ci/`, including an **`@venus` mention trigger** for issues and PRs.
+Headless runs never prompt: anything that would ask is denied unless a rule allows it. JSON results include `usage` and `total_cost_usd`; `--output-format stream-json --include-partial-messages` adds `text_delta` events while replies are written. Ready-made pipelines live in `examples/ci/`, including an **`@venus` mention trigger** for issues and PRs.
 
 ## Python SDK
 

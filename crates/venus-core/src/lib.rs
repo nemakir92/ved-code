@@ -3,12 +3,14 @@
 
 pub mod agent;
 pub mod checkpoint;
+pub mod checks;
 pub mod compaction;
 pub mod config;
 pub mod credentials;
 pub mod extensions;
 pub mod hooks;
 pub mod instructions;
+pub mod lsp;
 pub mod mcp;
 pub mod net;
 pub mod pricing;

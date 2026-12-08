@@ -2,8 +2,10 @@
 
 Run:  cargo build && python3 -m unittest discover python/tests -v
 """
+import http.server
 import json
 import os
+import threading
 import shutil
 import subprocess
 import tempfile
@@ -288,6 +290,202 @@ class E2E(unittest.TestCase):
         res = json.loads(p.stdout.strip().splitlines()[-1])
         self.assertIn("total_cost_usd", res)
         self.assertIsNotNone(res["total_cost_usd"])
+
+    # ---- v0.5: streaming over real SSE -----------------------------------------------------
+    def fake_server(self, kind, drop_first=False):
+        """A local server speaking the Anthropic or OpenAI streaming protocol."""
+        state = {"calls": 0}
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                state["calls"] += 1
+                state["body"] = body
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+
+                def send(obj, event=None):
+                    msg = (f"event: {event}\n" if event else "") + "data: " + json.dumps(obj) + "\n\n"
+                    self.wfile.write(msg.encode())
+                    self.wfile.flush()
+
+                words = ["Stream", "ed ", "hello"]
+                if kind == "anthropic":
+                    send({"type": "message_start", "message": {"usage": {"input_tokens": 9, "output_tokens": 1}}}, "message_start")
+                    send({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+                    for i, w in enumerate(words):
+                        if drop_first and state["calls"] == 1 and i == 1:
+                            self.wfile.write(b"data: {\"type\": \"content_blo")
+                            self.wfile.flush()
+                            self.connection.shutdown(2)
+                            return
+                        send({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": w}})
+                    send({"type": "content_block_stop", "index": 0})
+                    send({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 4}})
+                    send({"type": "message_stop"})
+                else:
+                    for w in words:
+                        send({"choices": [{"delta": {"content": w}}]})
+                    send({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+                    send({"choices": [], "usage": {"prompt_tokens": 9, "completion_tokens": 4}})
+                    self.wfile.write(b"data: [DONE]\n\n")
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1], state
+
+    def stream_run(self, kind, drop_first=False):
+        port, state = self.fake_server(kind, drop_first)
+        base = f"http://127.0.0.1:{port}" + ("/v1" if kind == "openai" else "")
+        self.settings({"providers": {"fake": {"kind": kind, "base_url": base, "api_key_env": "FAKE_KEY"}}})
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_NO_KEYCHAIN": "1", "VENUS_NO_UPDATE_CHECK": "1",
+               "FAKE_KEY": "test-key"}
+        p = subprocess.run([BIN, "-p", "hi", "-m", "fake/model", "--output-format", "stream-json",
+                            "--include-partial-messages"], cwd=self.repo, env=env, capture_output=True,
+                           text=True, stdin=subprocess.DEVNULL, timeout=60)
+        ev = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
+        self.assertTrue(ev and ev[-1]["type"] == "result", p.stderr)
+        return ev, state
+
+    def test_streaming_anthropic_sse(self):
+        ev, state = self.stream_run("anthropic")
+        self.assertTrue(state["body"]["stream"])
+        deltas = [e["text"] for e in ev if e["type"] == "text_delta"]
+        self.assertEqual("".join(deltas), "Streamed hello")
+        self.assertEqual(ev[-1]["result"], "Streamed hello")
+        self.assertEqual(ev[-1]["usage"]["output_tokens"], 4)
+
+    def test_streaming_openai_sse(self):
+        ev, state = self.stream_run("openai")
+        self.assertEqual(state["body"]["stream_options"], {"include_usage": True})
+        self.assertEqual("".join(e["text"] for e in ev if e["type"] == "text_delta"), "Streamed hello")
+        self.assertEqual(ev[-1]["result"], "Streamed hello")
+
+    def test_streaming_recovers_from_dropped_connection(self):
+        ev, state = self.stream_run("anthropic", drop_first=True)
+        self.assertEqual(state["calls"], 2)
+        types = [e["type"] for e in ev]
+        self.assertIn("stream_reset", types)
+        texts = [e["text"] for e in ev[types.index("stream_reset"):] if e["type"] == "text_delta"]
+        self.assertEqual("".join(texts), "Streamed hello")
+        self.assertEqual(ev[-1]["result"], "Streamed hello")
+
+    def test_no_deltas_without_flag(self):
+        ev = self.run_venus([[{"text": "a b c"}]])
+        self.assertFalse(any(e["type"] == "text_delta" for e in ev))
+
+    # ---- v0.5: multi-file patches and the automatic check loop ------------------------------
+    def test_apply_patch_multi_file_atomic(self):
+        self.write("b.txt", "one\ntwo\n")
+        patch = ("*** Begin Patch\n*** Update File: calc.py\n@@ def add\n def add(a, b):\n-    return a - b\n+    return a + b\n"
+                 "*** Update File: b.txt\n one\n-two\n+TWO\n*** Add File: notes/new.md\n+# hi\n*** End Patch\n")
+        bad = "*** Begin Patch\n*** Update File: b.txt\n-missing line\n+x\n*** End Patch\n"
+        ev = self.run_venus([
+            [{"tool": "Read", "input": {"file_path": "calc.py"}}, {"tool": "Read", "input": {"file_path": "b.txt"}}],
+            [{"tool": "ApplyPatch", "input": {"patch": patch}}],
+            [{"tool": "ApplyPatch", "input": {"patch": bad}}],
+            [{"text": "done"}]], "--permission-mode", "accept-edits")
+        ends = self.ends(ev, "ApplyPatch")
+        self.assertFalse(ends[0]["is_error"], ends[0]["output"])
+        self.assertIn("2 updated, 1 added", ends[0]["output"])
+        self.assertIn("return a + b", self.read("calc.py"))
+        self.assertEqual(self.read("b.txt"), "one\nTWO\n")
+        self.assertEqual(self.read("notes/new.md"), "# hi\n")
+        self.assertTrue(ends[1]["is_error"])
+        self.assertIn("did not match", ends[1]["output"])
+        self.assertEqual(self.read("b.txt"), "one\nTWO\n")
+
+    def test_apply_patch_respects_protected_paths(self):
+        patch = "*** Begin Patch\n*** Add File: ok.txt\n+fine\n*** Add File: .git/hooks/pre-commit\n+evil\n*** End Patch\n"
+        ev = self.run_venus([[{"tool": "ApplyPatch", "input": {"patch": patch}}], [{"text": "x"}]],
+                            "--permission-mode", "bypass", "--dangerously-skip-sandbox")
+        self.assertEqual(len(self.denials(ev)), 1, self.denials(ev))
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "ok.txt")))
+
+    def test_check_loop_feeds_failures_back(self):
+        self.settings({"checks": [{"name": "tests", "command": "python3 -B test_calc.py", "paths": ["*.py"]}]})
+        wrong = "*** Begin Patch\n*** Update File: calc.py\n-    return a - b\n+    return a * b\n*** End Patch\n"
+        right = "*** Begin Patch\n*** Update File: calc.py\n-    return a * b\n+    return a + b\n*** End Patch\n"
+        ev = self.run_venus([
+            [{"tool": "Read", "input": {"file_path": "calc.py"}}],
+            [{"tool": "ApplyPatch", "input": {"patch": wrong}}],
+            [{"text": "done"}],
+            [{"tool": "ApplyPatch", "input": {"patch": right}}],
+            [{"text": "fixed"}]], "--permission-mode", "accept-edits")
+        checks = self.ends(ev, "Check")
+        self.assertEqual(len(checks), 2, checks)
+        self.assertTrue(checks[0]["is_error"])
+        self.assertFalse(checks[1]["is_error"])
+        self.assertEqual(ev[-1]["result"], "fixed")
+        self.assertIn("return a + b", self.read("calc.py"))
+
+    # ---- v0.5: code intelligence -------------------------------------------------------------
+    def test_symbols_index(self):
+        self.write("svc.py", "class Billing:\n    def charge(self):\n        pass\n")
+        ev = self.run_venus([[{"tool": "Symbols", "input": {"query": "charge"}},
+                              {"tool": "Symbols", "input": {"path": "calc.py"}}], [{"text": "x"}]])
+        outs = [e["output"] for e in self.ends(ev, "Symbols")]
+        self.assertIn("svc.py:2  def charge", outs[0])
+        self.assertIn("calc.py:1  def add", outs[1])
+
+    @unittest.skipUnless(shutil.which("pyright-langserver"), "pyright not installed")
+    def test_lsp_diagnostics_definition_and_errors_after_edit(self):
+        self.write("m.py", "def add(a: int, b: int) -> int:\n    return a + b\n\ny: str = add(1, 2)\n")
+        self.write("use.py", "from m import add\nprint(add(1, 2))\n")
+        ev = self.run_venus([
+            [{"tool": "Lsp", "input": {"operation": "diagnostics", "file_path": "m.py"}},
+             {"tool": "Lsp", "input": {"operation": "definition", "file_path": "use.py", "line": 2, "symbol": "add"}}],
+            [{"tool": "Read", "input": {"file_path": "use.py"}}],
+            [{"tool": "Edit", "input": {"file_path": "use.py", "old_string": "add(1, 2)", "new_string": "add(1, 'x')"}}],
+            [{"text": "x"}]], "--permission-mode", "accept-edits")
+        lsp = self.ends(ev, "Lsp")
+        self.assertIn("m.py:4", lsp[0]["output"])
+        self.assertIn("m.py:1:5", lsp[1]["output"])
+        diag = self.ends(ev, "Diagnostics")
+        self.assertTrue(diag and "use.py:2" in diag[0]["output"], diag)
+
+    # ---- v0.5: eval harness --------------------------------------------------------------------
+    def test_eval_suite_with_mock_agent(self):
+        suite = {"name": "t", "tasks": [
+            {"id": "fixme", "prompt": "fix", "files": {"m.py": "def f():\n    return 1\n"},
+             "hidden_files": {"t.py": "from m import f\nassert f() == 2\n"}, "check": ["python3 -B t.py"]},
+            {"id": "nofix", "prompt": "LAZY", "files": {"m.py": "def f():\n    return 1\n"},
+             "hidden_files": {"t.py": "from m import f\nassert f() == 2\n"}, "check": ["python3 -B t.py"]}]}
+        sp = os.path.join(self.tmp, "suite.json")
+        with open(sp, "w") as f:
+            json.dump(suite, f)
+        script = os.path.join(self.tmp, "mock.json")
+        with open(script, "w") as f:
+            json.dump([{"match": "LAZY", "steps": [[{"text": "nope"}]]},
+                       {"match": "*", "steps": [
+                           [{"tool": "Read", "input": {"file_path": "m.py"}}],
+                           [{"tool": "Edit", "input": {"file_path": "m.py", "old_string": "return 1", "new_string": "return 2"}}],
+                           [{"text": "fixed"}]]}], f)
+        out = os.path.join(self.tmp, "evalout")
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_MOCK_SCRIPT": script, "VENUS_NO_KEYCHAIN": "1"}
+        p = subprocess.run([BIN, "eval", sp, "-m", "mock/m", "--out", out, "-j", "2"], cwd=self.repo, env=env,
+                           capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 1, p.stderr)  # one task fails
+        with open(os.path.join(out, "results.jsonl")) as f:
+            res = {r["task"]: r for r in map(json.loads, f)}
+        self.assertTrue(res["fixme"]["passed"], res["fixme"])
+        self.assertFalse(res["nofix"]["passed"])
+        with open(os.path.join(out, "summary.md")) as f:
+            self.assertIn("1/2 passed", f.read())
+        # sessions of eval runs are not saved
+        self.assertFalse(os.path.exists(os.path.join(self.home, "projects")) and
+                         any("evalout" in d for d in os.listdir(os.path.join(self.home, "projects"))))
+
+    def test_builtin_suite_oracle(self):
+        out = os.path.join(self.tmp, "oracle")
+        p = subprocess.run([BIN, "eval", "smoke", "--oracle", "--out", out, "-j", "4"], cwd=self.repo,
+                           env={**os.environ, "VENUS_HOME": self.home}, capture_output=True, text=True, timeout=120)
+        self.assertEqual(p.returncode, 0, p.stderr)
 
 
 if __name__ == "__main__":

@@ -32,3 +32,6 @@ rpassword.workspace = true
 flate2.workspace = true
 tar.workspace = true
 semver.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

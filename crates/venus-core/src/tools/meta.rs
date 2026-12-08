@@ -165,7 +165,8 @@ impl Tool for TaskTool {
             "description":{"type":"string","description":"3-6 word label"},
             "prompt":{"type":"string","description":"Complete, standalone instructions incl. what to return"},
             "agent_type":{"type":"string","description":"Name of a defined subagent (optional)"},
-            "isolation":{"type":"string","enum":["none","worktree"]}},"required":["description","prompt"]})
+            "isolation":{"type":"string","enum":["none","worktree"]},
+            "model":{"type":"string","enum":["main","small"],"description":"small: a faster, cheaper model, good for searches, lookups and summaries. Default: the agent type's model, else main"}},"required":["description","prompt"]})
     }
     fn kind(&self) -> ToolKind {
         ToolKind::Meta
@@ -192,6 +193,7 @@ impl Tool for TaskTool {
                 s(&input, "prompt").unwrap_or("").into(),
                 worktree,
                 ctx,
+                s(&input, "model").map(String::from),
             )
             .await
         {

@@ -8,7 +8,7 @@ use anyhow::{anyhow, Result};
 use async_trait::async_trait;
 use serde_json::Value;
 
-use super::Provider;
+use super::{Provider, StreamDelta};
 use crate::types::*;
 
 pub struct MockProvider {
@@ -32,6 +32,26 @@ impl MockProvider {
 impl Provider for MockProvider {
     fn name(&self) -> &str {
         "mock"
+    }
+
+    /// Streams the scripted text word by word (`VENUS_MOCK_STREAM_MS` = pause between words).
+    async fn stream(
+        &self,
+        req: &CompletionRequest,
+        on: &(dyn Fn(StreamDelta) + Send + Sync),
+    ) -> Result<ModelResponse> {
+        let r = self.complete(req).await?;
+        let pause = std::env::var("VENUS_MOCK_STREAM_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(0);
+        for w in r.text().split_inclusive(' ') {
+            on(StreamDelta::Text(w.to_string()));
+            if pause > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+            }
+        }
+        Ok(r)
     }
 
     async fn complete(&self, req: &CompletionRequest) -> Result<ModelResponse> {
