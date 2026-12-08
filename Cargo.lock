@@ -1910,8 +1910,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "vector-cli"
-version = "0.2.0"
+name = "venus-code"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1922,12 +1922,12 @@ dependencies = [
  "serde_json",
  "terminal_size",
  "tokio",
- "vector-core",
+ "venus-code-core",
 ]
 
 [[package]]
-name = "vector-core"
-version = "0.2.0"
+name = "venus-code-core"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "async-trait",

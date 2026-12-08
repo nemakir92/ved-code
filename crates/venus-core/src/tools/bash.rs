@@ -70,7 +70,7 @@ impl Tool for BashTool {
             .current_dir(&ctx.cwd)
             .env_clear()
             .envs(scrubbed_env(&ctx.settings.env.passthrough))
-            .env("VECTOR_AGENT", "1")
+            .env("VENUS_AGENT", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("PAGER", "cat")
             .env("GIT_PAGER", "cat")

@@ -1,17 +1,21 @@
 //! Repo-level instruction files and persistent cross-session memory.
 //!
-//! Loaded (outermost first): ~/.vector/VECTOR.md, then for each directory from the project root
-//! down to the cwd: VECTOR.md, AGENTS.md, CLAUDE.md, .vector/VECTOR.md, VECTOR.local.md.
-//! Memory: ~/.vector/projects/<project>/memory.md (agent-writable via the Memory tool / `#` notes).
+//! Loaded (outermost first): ~/.venus/VENUS.md, then for each directory from the project root
+//! down to the cwd: VENUS.md, AGENTS.md, CLAUDE.md, .venus/VENUS.md, VENUS.local.md.
+//! Memory: ~/.venus/projects/<project>/memory.md (agent-writable via the Memory tool / `#` notes).
 
 use std::path::{Path, PathBuf};
 
-use crate::config::vector_home;
+use crate::config::venus_home;
 
 const FILES: &[&str] = &[
-    "VECTOR.md",
+    "VENUS.md",
     "AGENTS.md",
     "CLAUDE.md",
+    ".venus/VENUS.md",
+    "VENUS.local.md",
+    // Pre-rename names, still read so existing repos keep their instructions.
+    "VECTOR.md",
     ".vector/VECTOR.md",
     "VECTOR.local.md",
 ];
@@ -32,7 +36,10 @@ fn read_capped(p: &Path) -> Option<String> {
 
 pub fn instruction_files(project_root: &Path, cwd: &Path) -> Vec<(PathBuf, String)> {
     let mut out = vec![];
-    let user = vector_home().join("VECTOR.md");
+    let user = [venus_home().join("VENUS.md"), venus_home().join("VECTOR.md")]
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_else(|| venus_home().join("VENUS.md"));
     if let Some(s) = read_capped(&user) {
         out.push((user, s));
     }
@@ -62,7 +69,7 @@ pub fn memory_path(project_dir: &Path) -> PathBuf {
 }
 
 pub fn read_memory(project_dir: &Path) -> Option<String> {
-    let user = read_capped(&vector_home().join("memory.md"));
+    let user = read_capped(&venus_home().join("memory.md"));
     let proj = read_capped(&memory_path(project_dir));
     match (user, proj) {
         (None, None) => None,

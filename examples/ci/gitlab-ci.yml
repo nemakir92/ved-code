@@ -1,15 +1,15 @@
 # .gitlab-ci.yml fragment — read-only MR review posted as a note
-vector_review:
+venus_review:
   image: rust:latest
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   variables:
     GIT_DEPTH: "0"
   script:
-    - cargo install --locked --git https://github.com/nemakir92/vector-code vector-cli
+    - cargo install --locked --git https://github.com/<nemakir92>/venus-code venus-code
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - >
-      vector -p "Review git diff origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME...HEAD for bugs, security issues and missing tests.
+      venus -p "Review git diff origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME...HEAD for bugs, security issues and missing tests.
       Rank by severity with file:line." --permission-mode plan --output-format json > review.json
     - >
       curl --fail -s -X POST -H "PRIVATE-TOKEN: $GITLAB_API_TOKEN"

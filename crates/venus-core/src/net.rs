@@ -4,13 +4,14 @@
 //! * Proxies: HTTPS_PROXY / HTTP_PROXY / ALL_PROXY / NO_PROXY are honoured automatically.
 //! * Certificates: Mozilla roots + the OS trust store (/etc/ssl/certs, macOS keychain) are trusted.
 //!   Extra PEM bundles (e.g. a corporate TLS-inspection root such as Zscaler) can be added with
-//!   VECTOR_CA_BUNDLE, SSL_CERT_FILE or NODE_EXTRA_CA_CERTS.
+//!   VENUS_CA_BUNDLE, SSL_CERT_FILE or NODE_EXTRA_CA_CERTS.
 
 use anyhow::{Context, Result};
 use std::time::Duration;
 
 pub const CA_ENV_VARS: &[&str] = &[
-    "VECTOR_CA_BUNDLE",
+    "VENUS_CA_BUNDLE",
+    "VECTOR_CA_BUNDLE", // pre-rename name, kept so existing corporate setups keep working
     "SSL_CERT_FILE",
     "NODE_EXTRA_CA_CERTS",
     "REQUESTS_CA_BUNDLE",
@@ -19,7 +20,7 @@ pub const CA_ENV_VARS: &[&str] = &[
 pub fn client_builder() -> Result<reqwest::ClientBuilder> {
     let mut b = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
-        .user_agent(concat!("vector-code/", env!("CARGO_PKG_VERSION")));
+        .user_agent(concat!("venus-code/", env!("CARGO_PKG_VERSION")));
     for var in CA_ENV_VARS {
         if let Ok(path) = std::env::var(var) {
             if path.is_empty() {
@@ -59,7 +60,7 @@ pub fn hint(chain: &str) -> Option<&'static str> {
         || c.contains("invalid peer certificate")
         || c.contains("tls")
     {
-        Some("TLS certificate not trusted — common behind corporate TLS inspection (Zscaler, Netskope…). Export your company's root CA as PEM and either install it (`sudo cp corp.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`) or set VECTOR_CA_BUNDLE=/path/corp.pem")
+        Some("TLS certificate not trusted — common behind corporate TLS inspection (Zscaler, Netskope…). Export your company's root CA as PEM and either install it (`sudo cp corp.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`) or set VENUS_CA_BUNDLE=/path/corp.pem")
     } else if c.contains("dns")
         || c.contains("failed to lookup")
         || c.contains("name or service not known")
@@ -79,7 +80,7 @@ pub fn hint(chain: &str) -> Option<&'static str> {
     }
 }
 
-/// Connectivity probe used by `vector doctor`: any HTTP status (even 401/404) proves the network path works.
+/// Connectivity probe used by `venus doctor`: any HTTP status (even 401/404) proves the network path works.
 pub async fn probe(url: &str) -> std::result::Result<u16, String> {
     let client = client_builder()
         .map_err(|e| format!("{e:#}"))?
@@ -99,7 +100,7 @@ mod tests {
     fn hints() {
         assert!(hint("invalid peer certificate: UnknownIssuer")
             .unwrap()
-            .contains("VECTOR_CA_BUNDLE"));
+            .contains("VENUS_CA_BUNDLE"));
         assert!(hint("dns error: failed to lookup address information")
             .unwrap()
             .contains("DNS"));

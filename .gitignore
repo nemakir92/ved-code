@@ -1,5 +1,5 @@
 target/
-.vector/settings.local.json
-.vector/worktrees/
+.venus/settings.local.json
+.venus/worktrees/
 __pycache__/
 *.pyc

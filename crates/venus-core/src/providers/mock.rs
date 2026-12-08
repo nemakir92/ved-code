@@ -1,6 +1,6 @@
 //! Scripted provider for tests, CI dry-runs and offline demos.
 //!
-//! `VECTOR_MOCK_SCRIPT` points at a JSON array; element *n* is the response to the *n*-th model
+//! `VENUS_MOCK_SCRIPT` points at a JSON array; element *n* is the response to the *n*-th model
 //! call in a conversation (n = number of assistant messages already present). Each element is
 //! an array of blocks: `{"text": "..."}` or `{"tool": "Name", "input": {...}}`.
 
@@ -17,7 +17,7 @@ pub struct MockProvider {
 
 impl MockProvider {
     pub fn from_env() -> Result<Self> {
-        let script = match std::env::var("VECTOR_MOCK_SCRIPT") {
+        let script = match std::env::var("VENUS_MOCK_SCRIPT") {
             Ok(path) => serde_json::from_str(&std::fs::read_to_string(&path)?)?,
             Err(_) => vec![],
         };

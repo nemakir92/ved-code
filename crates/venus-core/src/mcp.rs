@@ -106,7 +106,7 @@ impl McpClient {
         });
         c.request(
             "initialize",
-            json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "vector-code", "version": env!("CARGO_PKG_VERSION")}}),
+            json!({"protocolVersion": PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "venus-code", "version": env!("CARGO_PKG_VERSION")}}),
         )
         .await?;
         c.notify("notifications/initialized", json!({})).await?;

@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, oneshot};
-use vector_core::security::permissions::PermissionMode;
-use vector_core::tools::{Approval, Approver};
-use vector_core::types::AgentEvent;
+use venus_core::security::permissions::PermissionMode;
+use venus_core::tools::{Approval, Approver};
+use venus_core::types::AgentEvent;
 
 pub const DIM: &str = "\x1b[2m";
 pub const BOLD: &str = "\x1b[1m";
@@ -79,7 +79,7 @@ impl Term {
                 .ok()
                 .map(|p| Box::new(p) as Printer);
             let _ = ptx.send(p);
-            let hist = vector_core::config::vector_home().join("history.txt");
+            let hist = venus_core::config::venus_home().join("history.txt");
             let _ = ed.load_history(&hist);
             while let Some(req) = rx.blocking_recv() {
                 let res = match ed.readline(&req.prompt) {

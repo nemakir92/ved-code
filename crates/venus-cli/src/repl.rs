@@ -10,16 +10,16 @@ use crate::term::{
     render_event, Input, Term, TermApprover, BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, YELLOW,
 };
 use crate::{load_image, options, Cli};
-use vector_core::config::{self, find_project_root};
-use vector_core::extensions::expand_command;
-use vector_core::instructions;
-use vector_core::security::paths::PathVerdict;
-use vector_core::security::permissions::PermissionMode;
-use vector_core::session::SessionStore;
-use vector_core::team::{self, MemberState, LEAD, USER};
-use vector_core::tools::{Cancel, ToolCtx};
-use vector_core::types::{AgentEvent, ContentBlock};
-use vector_core::{build, Runtime};
+use venus_core::config::{self, find_project_root};
+use venus_core::extensions::expand_command;
+use venus_core::instructions;
+use venus_core::security::paths::PathVerdict;
+use venus_core::security::permissions::PermissionMode;
+use venus_core::session::SessionStore;
+use venus_core::team::{self, MemberState, LEAD, USER};
+use venus_core::tools::{Cancel, ToolCtx};
+use venus_core::types::{AgentEvent, ContentBlock};
+use venus_core::{build, Runtime};
 
 const HELP: &str = "\
 Talking to agents
@@ -44,7 +44,7 @@ Mentions: @path/to/file includes a file; @image.png attaches an image.";
 fn builtin_prompt(name: &str, args: &str) -> Option<(String, bool)> {
     // (prompt, read_only)
     let p = match name {
-        "init" => ("Analyze this codebase and create (or improve, if it exists) a concise VECTOR.md at the project root for future agent sessions: \
+        "init" => ("Analyze this codebase and create (or improve, if it exists) a concise VENUS.md at the project root for future agent sessions: \
             exact build / test / lint / run commands (verify them), architecture overview and key directories, coding conventions, and gotchas. \
             Don't list obvious things. If AGENTS.md or CLAUDE.md exist, incorporate their important content.".to_string(), false),
         "review" => (format!("Do a thorough code review of {}. Use git to see the changes. Look for: correctness bugs, edge cases, security issues, \
@@ -161,10 +161,10 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         (&loaded.project_settings_hash, loaded.project_trusted, trust)
     {
         t.print(&format!(
-            "{YELLOW}This project has .vector/settings.json that may run hooks, start MCP servers, or add allow-rules.{RESET}\n{}",
+            "{YELLOW}This project has .venus/settings.json that may run hooks, start MCP servers, or add allow-rules.{RESET}\n{}",
             loaded.warnings.iter().map(|w| format!("  • {w}")).collect::<Vec<_>>().join("\n")
         ));
-        if let Input::Line(a) = t.read_line("Trust this project's settings? Review them with `vector trust` first if unsure. [y/N] ").await {
+        if let Input::Line(a) = t.read_line("Trust this project's settings? Review them with `venus trust` first if unsure. [y/N] ").await {
             if a.trim().eq_ignore_ascii_case("y") {
                 config::trust::grant(&root, hash)?;
                 trust = true;
@@ -174,7 +174,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
 
     let cancel = Cancel::default();
     let tr = t.clone();
-    let events: vector_core::tools::EventSink =
+    let events: venus_core::tools::EventSink =
         Arc::new(move |e: AgentEvent| render_event(&tr, &e));
     let approver = Arc::new(TermApprover { term: t.clone() });
     let mut opts = options(cli, cwd, approver, events, cancel);
@@ -196,14 +196,14 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
     let mode_s = format!("{:?}", rt.agent.perms().mode())
         .to_lowercase()
         .replace("acceptedits", "accept-edits");
-    let sandbox_s = match vector_core::security::sandbox::detect() {
+    let sandbox_s = match venus_core::security::sandbox::detect() {
         _ if cli.dangerously_skip_sandbox => "off".to_string(),
-        vector_core::security::sandbox::SandboxKind::Bubblewrap => "bubblewrap".into(),
-        vector_core::security::sandbox::SandboxKind::Seatbelt => "seatbelt".into(),
-        vector_core::security::sandbox::SandboxKind::None => "unavailable".into(),
+        venus_core::security::sandbox::SandboxKind::Bubblewrap => "bubblewrap".into(),
+        venus_core::security::sandbox::SandboxKind::Seatbelt => "seatbelt".into(),
+        venus_core::security::sandbox::SandboxKind::None => "unavailable".into(),
     };
     let has_instr =
-        !vector_core::instructions::instruction_files(&rt.project_root, &rt.agent.ctx.cwd)
+        !venus_core::instructions::instruction_files(&rt.project_root, &rt.agent.ctx.cwd)
             .is_empty();
     t.print(&crate::banner::render(&crate::banner::BannerInfo {
         version: env!("CARGO_PKG_VERSION"),
@@ -372,7 +372,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                             Err(_) => t.print(&busy_msg),
                         }
                     } else {
-                        match (vector_core::providers::build(&ctx.settings, args), agent.try_lock()) {
+                        match (venus_core::providers::build(&ctx.settings, args), agent.try_lock()) {
                             (Ok((p, m)), Ok(mut a)) => {
                                 a.provider = p;
                                 a.model = m;
@@ -386,7 +386,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                 }
                 "mode" => match args.parse::<PermissionMode>() {
                     Ok(PermissionMode::Bypass)
-                        if vector_core::security::sandbox::detect() == vector_core::security::sandbox::SandboxKind::None && !cli.dangerously_skip_sandbox =>
+                        if venus_core::security::sandbox::detect() == venus_core::security::sandbox::SandboxKind::None && !cli.dangerously_skip_sandbox =>
                     {
                         t.print(&format!("{RED}bypass requires an OS sandbox (or --dangerously-skip-sandbox at startup){RESET}"))
                     }
@@ -413,7 +413,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                 },
                 "context" => match agent.try_lock() {
                     Ok(a) => {
-                        let used = vector_core::compaction::total_tokens(&a.messages) + a.system_prompt.len() / 4;
+                        let used = venus_core::compaction::total_tokens(&a.messages) + a.system_prompt.len() / 4;
                         let w = ctx.settings.context_window;
                         t.print(&format!("main: ~{used} / {w} tokens ({:.0}%), {} messages", used as f64 * 100.0 / w as f64, a.messages.len()));
                     }
@@ -443,9 +443,9 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                 },
                 "snapshot" => {
                     let r = (|| -> Result<String> {
-                        let sha = git(&project_root, &["stash", "create", "vector snapshot"])?;
+                        let sha = git(&project_root, &["stash", "create", "venus snapshot"])?;
                         let sha = if sha.is_empty() { git(&project_root, &["rev-parse", "HEAD"])? } else { sha };
-                        let name = format!("refs/vector/snapshots/{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs());
+                        let name = format!("refs/venus/snapshots/{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs());
                         git(&project_root, &["update-ref", &name, &sha])?;
                         Ok(name)
                     })();
@@ -455,7 +455,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                     }
                 }
                 "snapshots" => {
-                    let r = git(&project_root, &["for-each-ref", "--format=%(refname) %(objectname:short)", "refs/vector/snapshots"]).unwrap_or_default();
+                    let r = git(&project_root, &["for-each-ref", "--format=%(refname) %(objectname:short)", "refs/venus/snapshots"]).unwrap_or_default();
                     t.print(if r.is_empty() { "no snapshots" } else { &r });
                 }
                 "restore" => {
@@ -500,7 +500,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                     for s in SessionStore::list(&project_dir).iter().take(15) {
                         t.print(&format!("  {}  {}  {}", s.id, s.modified, s.preview));
                     }
-                    t.print(&format!("{DIM}resume with: vector -r <id>{RESET}"));
+                    t.print(&format!("{DIM}resume with: venus -r <id>{RESET}"));
                 }
                 other => {
                     let (prompt, read_only) = if let Some(p) = builtin_prompt(other, args) {

@@ -1,5 +1,5 @@
 [package]
-name = "vector-core"
+name = "venus-code-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -24,3 +24,7 @@ sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[lib]
+name = "venus_core"
+path = "src/lib.rs"

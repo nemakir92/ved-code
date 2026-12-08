@@ -1,15 +1,15 @@
 [package]
-name = "vector-cli"
+name = "venus-code"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "vector"
+name = "venus"
 path = "src/main.rs"
 
 [dependencies]
-vector-core = { path = "../vector-core" }
+venus-core = { package = "venus-code-core", path = "../venus-core" }
 tokio.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

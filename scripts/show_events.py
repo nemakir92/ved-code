@@ -1,4 +1,4 @@
-"""Pretty-print `vector --output-format stream-json` events (debug helper)."""
+"""Pretty-print `venus --output-format stream-json` events (debug helper)."""
 import json, sys
 for line in sys.stdin:
     try:

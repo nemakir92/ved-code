@@ -1,4 +1,4 @@
-//! Append-only JSONL transcripts in ~/.vector/projects/<project>/sessions/<id>.jsonl.
+//! Append-only JSONL transcripts in ~/.venus/projects/<project>/sessions/<id>.jsonl.
 //! Records: `message` (append) and `reset` (full replacement after compaction / rewind).
 
 use anyhow::Result;
@@ -65,7 +65,7 @@ impl SessionStore {
         let path = Self::dir(project_dir).join(format!("{id}.jsonl"));
         anyhow::ensure!(
             path.exists(),
-            "no session '{id}' for this project (see `vector sessions`)"
+            "no session '{id}' for this project (see `venus sessions`)"
         );
         Ok(Self {
             id: id.into(),

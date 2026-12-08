@@ -1,4 +1,4 @@
-//! Startup banner: the Vector Code mark (a four-point star in orbit) rendered in braille with a
+//! Startup banner: the Venus Code mark (a four-point star in orbit) rendered in braille with a
 //! cyan → violet → pink gradient, plus a rounded info panel. Respects NO_COLOR and narrow terminals.
 
 use std::path::Path;
@@ -153,7 +153,7 @@ pub fn render(info: &BannerInfo) -> String {
     };
     let title = format!(
         "{}  {d}v{}{r}",
-        gradient("Vector Code", 0.0, 1.0, mode).replace("\x1b[38", &format!("{b}\x1b[38")),
+        gradient("Venus Code", 0.0, 1.0, mode).replace("\x1b[38", &format!("{b}\x1b[38")),
         info.version
     );
     let rows: Vec<String> = vec![
@@ -200,7 +200,7 @@ pub fn render(info: &BannerInfo) -> String {
     }
     if !info.has_instructions && info.resumed == 0 {
         out += &format!(
-            "\n {b}Tips{r}\n {d}1.{r} Run {acc}/init{r} to create a VECTOR.md with your build & test commands\n {d}2.{r} Use {acc}/plan{r} to explore read-only and approve a plan before any edits\n {d}3.{r} Ask for a task, a fix, or a question about the code — {acc}/help{r} lists everything\n"
+            "\n {b}Tips{r}\n {d}1.{r} Run {acc}/init{r} to create a VENUS.md with your build & test commands\n {d}2.{r} Use {acc}/plan{r} to explore read-only and approve a plan before any edits\n {d}3.{r} Ask for a task, a fix, or a question about the code — {acc}/help{r} lists everything\n"
         );
     } else {
         out += &format!(" {d}/help for commands · ctrl+c interrupts · ctrl+d exits{r}\n");

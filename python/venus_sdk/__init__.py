@@ -1,13 +1,13 @@
-"""Vector Code Agent SDK for Python.
+"""Venus Code Agent SDK for Python.
 
-Drives the `vector` binary in headless stream-json mode, so every security control (permission
+Drives the `venus` binary in headless stream-json mode, so every security control (permission
 engine, sandbox, hooks, redaction) applies exactly as in the CLI. Standard library only.
 
     import asyncio
-    from vector_sdk import query, VectorOptions
+    from venus_sdk import query, VenusOptions
 
     async def main():
-        opts = VectorOptions(model="anthropic/claude-sonnet-5-5", permission_mode="accept-edits",
+        opts = VenusOptions(model="anthropic/claude-sonnet-5-5", permission_mode="accept-edits",
                              allowed_tools=["Bash(cargo test:*)"])
         async for event in query("Fix the failing test", opts):
             if event["type"] == "assistant_text":
@@ -26,16 +26,16 @@ import shutil
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Dict, List, Optional
 
-__all__ = ["VectorOptions", "VectorError", "Result", "query", "run", "run_sync"]
-__version__ = "0.2.0"
+__all__ = ["VenusOptions", "VenusError", "Result", "query", "run", "run_sync"]
+__version__ = "0.3.0"
 
 
-class VectorError(RuntimeError):
+class VenusError(RuntimeError):
     pass
 
 
 @dataclass
-class VectorOptions:
+class VenusOptions:
     model: Optional[str] = None                 # "provider/model"
     permission_mode: Optional[str] = None       # default | accept-edits | plan | bypass
     allowed_tools: List[str] = field(default_factory=list)
@@ -48,13 +48,13 @@ class VectorOptions:
     worktree: Optional[str] = None
     images: List[str] = field(default_factory=list)
     trust_project: bool = False
-    binary: Optional[str] = None                # path to `vector`; defaults to $VECTOR_BIN or PATH
+    binary: Optional[str] = None                # path to `venus`; defaults to $VENUS_BIN or PATH
     env: Dict[str, str] = field(default_factory=dict)
 
     def argv(self, prompt: str) -> List[str]:
-        b = self.binary or os.environ.get("VECTOR_BIN") or shutil.which("vector")
+        b = self.binary or os.environ.get("VENUS_BIN") or shutil.which("venus")
         if not b:
-            raise VectorError("`vector` binary not found (set VectorOptions.binary or VECTOR_BIN)")
+            raise VenusError("`venus` binary not found (set VenusOptions.binary or VENUS_BIN)")
         a = [b, "-p", prompt, "--output-format", "stream-json"]
         if self.model:
             a += ["--model", self.model]
@@ -90,9 +90,9 @@ class Result:
     events: List[Dict[str, Any]]
 
 
-async def query(prompt: str, options: Optional[VectorOptions] = None) -> AsyncIterator[Dict[str, Any]]:
+async def query(prompt: str, options: Optional[VenusOptions] = None) -> AsyncIterator[Dict[str, Any]]:
     """Run one task and yield events as they happen. The last event has type == "result"."""
-    opts = options or VectorOptions()
+    opts = options or VenusOptions()
     proc = await asyncio.create_subprocess_exec(
         *opts.argv(prompt),
         cwd=opts.cwd,
@@ -124,10 +124,10 @@ async def query(prompt: str, options: Optional[VectorOptions] = None) -> AsyncIt
         err = (await proc.stderr.read()).decode("utf-8", "replace")
         await proc.wait()
     if not saw_result:
-        raise VectorError(f"vector exited with code {proc.returncode}: {err.strip()}")
+        raise VenusError(f"venus exited with code {proc.returncode}: {err.strip()}")
 
 
-async def run(prompt: str, options: Optional[VectorOptions] = None) -> Result:
+async def run(prompt: str, options: Optional[VenusOptions] = None) -> Result:
     """Run one task to completion and return the final result plus all events."""
     events: List[Dict[str, Any]] = []
     async for ev in query(prompt, options):
@@ -136,5 +136,5 @@ async def run(prompt: str, options: Optional[VectorOptions] = None) -> Result:
     return Result(final.get("result", ""), bool(final.get("is_error")), final.get("session_id", ""), final.get("usage") or {}, events)
 
 
-def run_sync(prompt: str, options: Optional[VectorOptions] = None) -> Result:
+def run_sync(prompt: str, options: Optional[VenusOptions] = None) -> Result:
     return asyncio.run(run(prompt, options))

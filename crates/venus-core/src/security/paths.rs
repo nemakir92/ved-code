@@ -4,7 +4,7 @@ use globset::{Glob, GlobSet, GlobSetBuilder};
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
-use crate::config::vector_home;
+use crate::config::venus_home;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathVerdict {
@@ -147,10 +147,10 @@ impl PathPolicy {
     }
 
     pub fn check_write(&self, p: &Path) -> PathVerdict {
-        let vh = std::fs::canonicalize(vector_home()).unwrap_or_else(|_| vector_home());
+        let vh = std::fs::canonicalize(venus_home()).unwrap_or_else(|_| venus_home());
         if p.starts_with(&vh) {
             return PathVerdict::Deny(
-                "the agent may not modify Vector's own configuration, trust store or sessions"
+                "the agent may not modify Venus's own configuration, trust store or sessions"
                     .into(),
             );
         }
@@ -160,7 +160,8 @@ impl PathPolicy {
             );
         }
         if let Some(parent) = p.parent() {
-            if parent.ends_with(".vector") {
+            // `.vector` is the pre-rename project config directory, still honoured for compat.
+            if parent.ends_with(".venus") || parent.ends_with(".vector") {
                 let n = p.file_name().unwrap_or_default().to_string_lossy();
                 if n.starts_with("settings") {
                     return PathVerdict::Deny("the agent may not edit permission settings".into());

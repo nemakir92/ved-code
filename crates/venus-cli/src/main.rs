@@ -1,4 +1,4 @@
-//! `vector` — the Vector Code command-line interface.
+//! `venus` — the Venus Code command-line interface.
 
 mod banner;
 mod repl;
@@ -11,13 +11,13 @@ use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use vector_core::config::{self, find_project_root};
-use vector_core::security::permissions::PermissionMode;
-use vector_core::security::sandbox;
-use vector_core::session::SessionStore;
-use vector_core::tools::{Cancel, DenyAllApprover};
-use vector_core::types::{AgentEvent, ContentBlock, ImageData, Usage};
-use vector_core::{build, RuntimeOptions};
+use venus_core::config::{self, find_project_root};
+use venus_core::security::permissions::PermissionMode;
+use venus_core::security::sandbox;
+use venus_core::session::SessionStore;
+use venus_core::tools::{Cancel, DenyAllApprover};
+use venus_core::types::{AgentEvent, ContentBlock, ImageData, Usage};
+use venus_core::{build, RuntimeOptions};
 
 #[derive(Copy, Clone, Debug, ValueEnum, PartialEq)]
 enum OutputFormat {
@@ -28,9 +28,9 @@ enum OutputFormat {
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "vector",
+    name = "venus",
     version,
-    about = "Vector Code — a secure, model-agnostic coding agent"
+    about = "Venus Code — a secure, model-agnostic coding agent"
 )]
 struct Cli {
     /// Initial prompt (interactive) or the task to run (with -p)
@@ -69,7 +69,7 @@ struct Cli {
     /// Attach image(s) to the first prompt
     #[arg(long, num_args = 1..)]
     image: Vec<PathBuf>,
-    /// Honour this project's .vector/settings.json (hooks, MCP, allow rules) without asking
+    /// Honour this project's .venus/settings.json (hooks, MCP, allow rules) without asking
     #[arg(long)]
     trust_project: bool,
     /// Run shell commands without the OS sandbox. Only inside disposable containers/VMs.
@@ -88,7 +88,7 @@ struct Cli {
 enum Cmd {
     /// List sessions for this project
     Sessions,
-    /// Review and trust this project's .vector/settings.json
+    /// Review and trust this project's .venus/settings.json
     Trust,
     /// Diagnose configuration, providers and sandbox
     Doctor,
@@ -127,8 +127,8 @@ pub fn load_image(p: &std::path::Path) -> Result<ImageData> {
 fn options(
     cli: &Cli,
     cwd: PathBuf,
-    approver: Arc<dyn vector_core::tools::Approver>,
-    events: vector_core::tools::EventSink,
+    approver: Arc<dyn venus_core::tools::Approver>,
+    events: venus_core::tools::EventSink,
     cancel: Cancel,
 ) -> RuntimeOptions {
     let mut o = RuntimeOptions::new(cwd, approver, events);
@@ -149,7 +149,7 @@ fn options(
 
 async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
     let fmt = cli.output_format;
-    let events: vector_core::tools::EventSink = Arc::new(move |e: AgentEvent| match fmt {
+    let events: venus_core::tools::EventSink = Arc::new(move |e: AgentEvent| match fmt {
         OutputFormat::StreamJson => println!("{}", serde_json::to_string(&e).unwrap_or_default()),
         OutputFormat::Text => match &e {
             AgentEvent::Notice { message } => eprintln!("! {message}"),
@@ -191,7 +191,7 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
         .map(|s| s.id.clone())
         .unwrap_or_default();
     let res = match rt.agent.run(content).await {
-        Ok(first) => vector_core::team::drive_until_quiet(&mut rt.agent, &rt.team, first).await,
+        Ok(first) => venus_core::team::drive_until_quiet(&mut rt.agent, &rt.team, first).await,
         Err(e) => {
             rt.team.shutdown().await;
             Err(e)
@@ -227,9 +227,9 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     let root = find_project_root(cwd);
     let loaded = config::load(&root, false)?;
     let s = &loaded.settings;
-    println!("Vector Code {}", env!("CARGO_PKG_VERSION"));
+    println!("Venus Code {}", env!("CARGO_PKG_VERSION"));
     println!("project root:   {}", root.display());
-    println!("vector home:    {}", config::vector_home().display());
+    println!("venus home:     {}", config::venus_home().display());
     println!("model:          {}", s.model);
     println!(
         "sandbox:        {:?} (mode {:?}, network {})",
@@ -268,7 +268,7 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
             p.base_url.clone().unwrap_or_default()
         );
     }
-    let instr = vector_core::instructions::instruction_files(&root, cwd);
+    let instr = venus_core::instructions::instruction_files(&root, cwd);
     println!(
         "instruction files: {}",
         if instr.is_empty() {
@@ -281,7 +281,7 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
                 .join(", ")
         }
     );
-    let ext = vector_core::extensions::load(&root);
+    let ext = venus_core::extensions::load(&root);
     println!(
         "skills: {}  commands: {}  agents: {}  plugins: {}",
         ext.skills.len(),
@@ -325,16 +325,16 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
                     println!("  {var}={v}");
                 }
             }
-            for var in vector_core::net::CA_ENV_VARS {
+            for var in venus_core::net::CA_ENV_VARS {
                 if let Ok(v) = std::env::var(var) {
                     println!("  {var}={v}");
                 }
             }
-            match vector_core::net::probe(base).await {
+            match venus_core::net::probe(base).await {
                 Ok(code) => println!("  ✓ reached {base} (HTTP {code})"),
                 Err(e) => {
                     println!("  ✗ cannot reach {base}\n    {e}");
-                    if let Some(h) = vector_core::net::hint(&e) {
+                    if let Some(h) = venus_core::net::hint(&e) {
                         println!("    hint: {h}");
                     }
                 }
@@ -349,13 +349,13 @@ fn trust(cwd: &std::path::Path) -> Result<()> {
     let loaded = config::load(&root, false)?;
     let Some(hash) = loaded.project_settings_hash else {
         println!(
-            "No .vector/settings.json in {} — nothing to trust.",
+            "No .venus/settings.json in {} — nothing to trust.",
             root.display()
         );
         return Ok(());
     };
     for f in ["settings.json", "settings.local.json"] {
-        let p = root.join(".vector").join(f);
+        let p = config::project_config_dir(&root).join(f);
         if let Ok(s) = std::fs::read_to_string(&p) {
             println!("── {} ──\n{s}", p.display());
         }
@@ -378,6 +378,9 @@ fn trust(cwd: &std::path::Path) -> Result<()> {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
+    if let Some(msg) = config::migrate_legacy_home() {
+        eprintln!("{}{msg}{}", term::DIM, term::RESET);
+    }
     let code = match real_main(cli).await {
         Ok(c) => c,
         Err(e) => {
@@ -428,7 +431,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
         None => {}
     }
 
-    // Piped stdin is appended to the prompt (e.g. `cat error.log | vector -p "explain"`).
+    // Piped stdin is appended to the prompt (e.g. `cat error.log | venus -p "explain"`).
     // If a prompt is given, only wait briefly for piped data (stdin may be an idle pipe in CI).
     let mut prompt = cli.prompt.clone().unwrap_or_default();
     if cli.print && !std::io::stdin().is_terminal() {

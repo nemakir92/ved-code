@@ -22,9 +22,9 @@
   "env": { "passthrough": ["GITHUB_TOKEN"] },
 
   "hooks": {
-    "PreToolUse":  [{ "matcher": "Bash", "hooks": [{ "command": "examples/project/.vector/hooks/vet-command.sh" }] }],
-    "PostToolUse": [{ "matcher": "Write|Edit", "hooks": [{ "command": "examples/project/.vector/hooks/format.sh", "timeout_secs": 30 }] }],
-    "Stop":        [{ "hooks": [{ "command": "examples/project/.vector/hooks/require-tests.sh", "timeout_secs": 300 }] }]
+    "PreToolUse":  [{ "matcher": "Bash", "hooks": [{ "command": "examples/project/.venus/hooks/vet-command.sh" }] }],
+    "PostToolUse": [{ "matcher": "Write|Edit", "hooks": [{ "command": "examples/project/.venus/hooks/format.sh", "timeout_secs": 30 }] }],
+    "Stop":        [{ "hooks": [{ "command": "examples/project/.venus/hooks/require-tests.sh", "timeout_secs": 300 }] }]
   },
 
   "mcp_servers": {

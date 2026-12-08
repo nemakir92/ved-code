@@ -1,9 +1,9 @@
 //! Skills, custom slash commands, subagent definitions and plugins.
 //!
 //! Layout (each source is optional):
-//!   ~/.vector/{skills/<name>/SKILL.md, commands/*.md, agents/*.md}
-//!   ~/.vector/plugins/<plugin>/{plugin.json, skills/, commands/, agents/, hooks.json, mcp.json}
-//!   <project>/.vector/{skills,commands,agents}   and   <project>/.claude/{skills,commands,agents} (compat)
+//!   ~/.venus/{skills/<name>/SKILL.md, commands/*.md, agents/*.md}
+//!   ~/.venus/plugins/<plugin>/{plugin.json, skills/, commands/, agents/, hooks.json, mcp.json}
+//!   <project>/.venus/{skills,commands,agents}   and   <project>/.claude/{skills,commands,agents} (compat)
 //!
 //! Markdown files may start with `---` frontmatter (`name`, `description`, `tools`, `model`).
 //! Project-level extensions are prompt content only; they cannot add hooks or MCP servers.
@@ -12,7 +12,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::config::{vector_home, HookMatcher, McpServerConfig};
+use crate::config::{venus_home, HookMatcher, McpServerConfig};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Skill {
@@ -149,7 +149,7 @@ fn load_dir(ext: &mut Extensions, base: &Path, source: &str, prefix: &str) {
 
 pub fn load(project_root: &Path) -> Extensions {
     let mut ext = Extensions::default();
-    let home = vector_home();
+    let home = venus_home();
     // Plugins (user-level, therefore trusted).
     if let Ok(rd) = std::fs::read_dir(home.join("plugins")) {
         let mut dirs: Vec<PathBuf> = rd
@@ -183,7 +183,12 @@ pub fn load(project_root: &Path) -> Extensions {
     }
     load_dir(&mut ext, &home, "user", "");
     load_dir(&mut ext, &project_root.join(".claude"), "project", "");
-    load_dir(&mut ext, &project_root.join(".vector"), "project", "");
+    load_dir(
+        &mut ext,
+        &crate::config::project_config_dir(project_root),
+        "project",
+        "",
+    );
     ext
 }
 

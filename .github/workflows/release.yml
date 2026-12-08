@@ -34,25 +34,25 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release --locked --target ${{ matrix.target }} -p vector-cli
+            cross build --release --locked --target ${{ matrix.target }} -p venus-code
           else
-            cargo build --release --locked --target ${{ matrix.target }} -p vector-cli
+            cargo build --release --locked --target ${{ matrix.target }} -p venus-code
           fi
       - name: Smoke test
         if: "!matrix.cross"
-        run: ./target/${{ matrix.target }}/release/vector --version
+        run: ./target/${{ matrix.target }}/release/venus --version
       - name: Package
         shell: bash
         run: |
-          name=vector-${{ matrix.target }}
+          name=venus-${{ matrix.target }}
           mkdir -p dist/$name
-          cp target/${{ matrix.target }}/release/vector LICENSE README.md dist/$name/
+          cp target/${{ matrix.target }}/release/venus LICENSE README.md dist/$name/
           tar -C dist -czf dist/$name.tar.gz $name
           cd dist
           if command -v sha256sum >/dev/null; then sha256sum $name.tar.gz > $name.tar.gz.sha256; else shasum -a 256 $name.tar.gz > $name.tar.gz.sha256; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: vector-${{ matrix.target }}
+          name: venus-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.sha256

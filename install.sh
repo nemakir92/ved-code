@@ -1,14 +1,14 @@
 #!/bin/sh
-# Vector Code installer
+# Venus Code installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/nemakir92/vector-code/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/<nemakir92>/venus-code/main/install.sh | sh
 #
 # Options (flags after `sh -s --`, or environment variables):
-#   --version vX.Y.Z   | VECTOR_VERSION        install a specific release (default: latest)
-#   --dir PATH         | VECTOR_INSTALL_DIR    install directory (default: ~/.local/bin)
-#   --repo OWNER/NAME  | VECTOR_REPO           GitHub repository to download from
-#                      | VECTOR_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
-#                      | VECTOR_TARGET         override the detected target triple
+#   --version vX.Y.Z   | VENUS_VERSION        install a specific release (default: latest)
+#   --dir PATH         | VENUS_INSTALL_DIR    install directory (default: ~/.local/bin)
+#   --repo OWNER/NAME  | VENUS_REPO           GitHub repository to download from
+#                      | VENUS_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
+#                      | VENUS_TARGET         override the detected target triple
 #   --uninstall                                remove the installed binary
 #
 # Every download is verified against its published SHA-256 checksum before anything is installed.
@@ -16,10 +16,10 @@
 
 set -eu
 
-REPO="${VECTOR_REPO:-nemakir92/vector-code}"
-VERSION="${VECTOR_VERSION:-latest}"
-INSTALL_DIR="${VECTOR_INSTALL_DIR:-$HOME/.local/bin}"
-BASE="${VECTOR_DOWNLOAD_BASE:-}"
+REPO="${VENUS_REPO:-<nemakir92>/venus-code}"
+VERSION="${VENUS_VERSION:-latest}"
+INSTALL_DIR="${VENUS_INSTALL_DIR:-$HOME/.local/bin}"
+BASE="${VENUS_DOWNLOAD_BASE:-}"
 UNINSTALL=0
 
 while [ $# -gt 0 ]; do
@@ -39,8 +39,12 @@ warn() { printf '%s!%s %s\n' "$Y" "$N" "$*" >&2; }
 die()  { printf '%serror:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 
 if [ "$UNINSTALL" = 1 ]; then
-  rm -f "$INSTALL_DIR/vector" && info "removed $INSTALL_DIR/vector"
-  info "your settings, sessions and memory remain in ~/.vector (delete it manually if you want them gone)"
+  rm -f "$INSTALL_DIR/venus" && info "removed $INSTALL_DIR/venus"
+  legacy="$INSTALL_DIR/vector"
+  if [ -x "$legacy" ] && "$legacy" --help 2>/dev/null | head -n 1 | grep -q "Vector Code"; then
+    rm -f "$legacy" && info "removed the old $legacy"
+  fi
+  info "your settings, sessions and memory remain in ~/.venus (delete it manually if you want them gone)"
   exit 0
 fi
 
@@ -61,8 +65,8 @@ esac
 if [ "$os" = Darwin ] && [ "$arch_part" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
   arch_part="aarch64"
 fi
-TARGET="${VECTOR_TARGET:-${arch_part}-${os_part}}"
-ASSET="vector-${TARGET}.tar.gz"
+TARGET="${VENUS_TARGET:-${arch_part}-${os_part}}"
+ASSET="venus-${TARGET}.tar.gz"
 
 if [ -z "$BASE" ]; then
   if [ "$VERSION" = latest ]; then
@@ -90,13 +94,13 @@ else
 fi
 command -v tar >/dev/null 2>&1 || die "tar is required"
 
-TMP="$(mktemp -d 2>/dev/null || mktemp -d -t vector)"
+TMP="$(mktemp -d 2>/dev/null || mktemp -d -t venus)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # ---- download + verify --------------------------------------------------------------
-info "downloading Vector Code ($VERSION) for $TARGET"
+info "downloading Venus Code ($VERSION) for $TARGET"
 fetch "$BASE/$ASSET" "$TMP/$ASSET" || die "download failed: $BASE/$ASSET
-  (is there a published release for $TARGET? set VECTOR_REPO / --version if needed)"
+  (is there a published release for $TARGET? set VENUS_REPO / --version if needed)"
 fetch "$BASE/$ASSET.sha256" "$TMP/$ASSET.sha256" || die "checksum file missing: $BASE/$ASSET.sha256 — refusing to install unverified binary"
 
 expected="$(awk '{print $1}' "$TMP/$ASSET.sha256" | tr 'A-F' 'a-f')"
@@ -107,19 +111,28 @@ actual="$(sha256 "$TMP/$ASSET")"
 info "checksum verified ${G}✓${N}"
 
 tar -xzf "$TMP/$ASSET" -C "$TMP"
-BIN="$(find "$TMP" -type f -name vector | head -n 1)"
-[ -n "$BIN" ] || die "archive does not contain a 'vector' binary"
+BIN="$(find "$TMP" -type f -name venus | head -n 1)"
+[ -n "$BIN" ] || die "archive does not contain a 'venus' binary"
 
 # ---- install ------------------------------------------------------------------------
-mkdir -p "$INSTALL_DIR" || die "cannot create $INSTALL_DIR (try --dir or VECTOR_INSTALL_DIR)"
+mkdir -p "$INSTALL_DIR" || die "cannot create $INSTALL_DIR (try --dir or VENUS_INSTALL_DIR)"
 [ -w "$INSTALL_DIR" ] || die "$INSTALL_DIR is not writable (choose another --dir; avoid installing with sudo)"
 chmod 0755 "$BIN"
-mv -f "$BIN" "$INSTALL_DIR/vector.tmp.$$"
-mv -f "$INSTALL_DIR/vector.tmp.$$" "$INSTALL_DIR/vector"   # atomic replace
-if [ "$os" = Darwin ]; then xattr -d com.apple.quarantine "$INSTALL_DIR/vector" 2>/dev/null || true; fi
+mv -f "$BIN" "$INSTALL_DIR/venus.tmp.$$"
+mv -f "$INSTALL_DIR/venus.tmp.$$" "$INSTALL_DIR/venus"   # atomic replace
+if [ "$os" = Darwin ]; then xattr -d com.apple.quarantine "$INSTALL_DIR/venus" 2>/dev/null || true; fi
 
-ver="$("$INSTALL_DIR/vector" --version 2>/dev/null || echo "vector (version unknown)")"
-info "installed ${G}${ver}${N} to $INSTALL_DIR/vector"
+ver="$("$INSTALL_DIR/venus" --version 2>/dev/null || echo "venus (version unknown)")"
+info "installed ${G}${ver}${N} to $INSTALL_DIR/venus"
+
+# ---- clean up the pre-rename `vector` binary (only if it is ours, not e.g. Datadog Vector) --
+remove_legacy() {
+  legacy="$INSTALL_DIR/vector"
+  if [ -x "$legacy" ] && "$legacy" --help 2>/dev/null | head -n 1 | grep -q "Vector Code"; then
+    rm -f "$legacy" && info "removed the old 'vector' command (Vector Code is now Venus Code — use 'venus')"
+  fi
+}
+remove_legacy
 
 # ---- PATH + recommended dependencies ------------------------------------------------
 case ":$PATH:" in
@@ -149,4 +162,4 @@ if [ -n "$missing" ]; then
   fi
 fi
 
-printf '\n%sNext:%s\n  export ANTHROPIC_API_KEY=...   %s# or OPENAI_API_KEY, or use a local model: vector -m ollama/qwen2.5-coder:32b%s\n  vector doctor\n  cd your-project && vector\n' "$B" "$N" "$Y" "$N"
+printf '\n%sNext:%s\n  export ANTHROPIC_API_KEY=...   %s# or OPENAI_API_KEY, or use a local model: venus -m ollama/qwen2.5-coder:32b%s\n  venus doctor\n  cd your-project && venus\n' "$B" "$N" "$Y" "$N"

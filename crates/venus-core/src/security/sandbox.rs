@@ -9,7 +9,7 @@ use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::config::{expand_tilde, vector_home, SandboxMode, SandboxSettings};
+use crate::config::{expand_tilde, venus_home, SandboxMode, SandboxSettings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxKind {
@@ -144,7 +144,7 @@ pub fn wrap(
                     }
                 }
             }
-            let vh = vector_home();
+            let vh = venus_home();
             if vh.is_dir() {
                 a.extend(["--tmpfs".into(), vh.to_string_lossy().to_string()]);
             }
@@ -178,7 +178,7 @@ pub fn wrap(
                 for hid in HIDDEN {
                     prof += &format!("  (subpath {})\n", q(&h.join(hid)));
                 }
-                prof += &format!("  (subpath {}))\n", q(&vector_home()));
+                prof += &format!("  (subpath {}))\n", q(&venus_home()));
             }
             if !cfg.network {
                 prof += "(deny network*)\n(allow network* (remote unix-socket))\n";

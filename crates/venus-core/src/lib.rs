@@ -1,4 +1,4 @@
-//! Vector Code core library: the model-agnostic agent runtime used by the CLI, headless mode
+//! Venus Code core library: the model-agnostic agent runtime used by the CLI, headless mode
 //! and SDKs.
 
 pub mod agent;

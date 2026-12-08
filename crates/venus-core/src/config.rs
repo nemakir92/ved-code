@@ -1,5 +1,5 @@
-//! Layered settings: built-in defaults < ~/.vector/settings.json < <project>/.vector/settings.json
-//! < <project>/.vector/settings.local.json < CLI flags.
+//! Layered settings: built-in defaults < ~/.venus/settings.json < <project>/.venus/settings.json
+//! < <project>/.venus/settings.local.json < CLI flags.
 //!
 //! SECURITY: project-level files come with cloned repositories and may be hostile. Their
 //! hooks, MCP servers, allow-rules, env passthrough and plugin settings are only honoured
@@ -361,12 +361,12 @@ impl Settings {
         if untrusted_project {
             if !l.hooks.is_empty() {
                 warnings.push(
-                    "project hooks are disabled until you trust this project (`vector trust`)"
+                    "project hooks are disabled until you trust this project (`venus trust`)"
                         .into(),
                 );
             }
             if !l.mcp_servers.is_empty() {
-                warnings.push("project MCP servers are disabled until you trust this project (`vector trust`)".into());
+                warnings.push("project MCP servers are disabled until you trust this project (`venus trust`)".into());
             }
         } else {
             for (k, v) in l.hooks {
@@ -384,13 +384,74 @@ impl Settings {
     }
 }
 
-pub fn vector_home() -> PathBuf {
-    if let Ok(p) = std::env::var("VECTOR_HOME") {
+/// Read `VENUS_<name>`, falling back to the pre-rename `VECTOR_<name>` so existing shells,
+/// CI pipelines and corporate CA setups keep working after the Vector → Venus rename.
+pub fn env_compat(name: &str) -> Option<String> {
+    std::env::var(format!("VENUS_{name}"))
+        .ok()
+        .or_else(|| std::env::var(format!("VECTOR_{name}")).ok())
+        .filter(|v| !v.is_empty())
+}
+
+pub fn venus_home() -> PathBuf {
+    if let Some(p) = env_compat("HOME") {
         return PathBuf::from(p);
     }
     dirs::home_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join(".vector")
+        .join(".venus")
+}
+
+/// One-time migration of the pre-rename home directory: `~/.vector` → `~/.venus`.
+/// Only runs for the default location (never when VENUS_HOME / VECTOR_HOME is set) and only
+/// when `~/.venus` does not exist yet, so it can never overwrite anything.
+/// Returns a message to show the user when a migration happened (or failed).
+pub fn migrate_legacy_home() -> Option<String> {
+    if env_compat("HOME").is_some() {
+        return None;
+    }
+    let home = dirs::home_dir()?;
+    let old = home.join(".vector");
+    let new = home.join(".venus");
+    if new.exists() || !old.is_dir() {
+        return None;
+    }
+    // ~/.vector may belong to another tool (e.g. Datadog Vector); only move it if it looks like ours.
+    let ours = ["settings.json", "trust.json", "projects", "VECTOR.md", "memory.md"]
+        .iter()
+        .any(|f| old.join(f).exists());
+    if !ours {
+        return None;
+    }
+    match std::fs::rename(&old, &new) {
+        Ok(()) => {
+            let legacy_md = new.join("VECTOR.md");
+            if legacy_md.exists() && !new.join("VENUS.md").exists() {
+                let _ = std::fs::rename(&legacy_md, new.join("VENUS.md"));
+            }
+            Some(format!(
+                "Migrated your settings, sessions and memory from {} to {}",
+                old.display(),
+                new.display()
+            ))
+        }
+        Err(e) => Some(format!(
+            "Could not migrate {} to {}: {e}. Move it manually to keep your settings.",
+            old.display(),
+            new.display()
+        )),
+    }
+}
+
+/// The project's config directory: `.venus/`, or the pre-rename `.vector/` if only that exists.
+pub fn project_config_dir(root: &Path) -> PathBuf {
+    let new = root.join(".venus");
+    let old = root.join(".vector");
+    if !new.is_dir() && old.is_dir() {
+        old
+    } else {
+        new
+    }
 }
 
 pub fn expand_tilde(p: &str) -> PathBuf {
@@ -402,20 +463,20 @@ pub fn expand_tilde(p: &str) -> PathBuf {
     PathBuf::from(p)
 }
 
-/// Stable per-project directory under ~/.vector/projects for sessions, checkpoints and memory.
+/// Stable per-project directory under ~/.venus/projects for sessions, checkpoints and memory.
 pub fn project_dir(root: &Path) -> PathBuf {
     let slug: String = root
         .to_string_lossy()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
         .collect();
-    vector_home().join("projects").join(slug.trim_matches('-'))
+    venus_home().join("projects").join(slug.trim_matches('-'))
 }
 
 pub fn find_project_root(cwd: &Path) -> PathBuf {
     let mut cur = Some(cwd);
     while let Some(d) = cur {
-        if d.join(".git").exists() || d.join(".vector").is_dir() {
+        if d.join(".git").exists() || d.join(".venus").is_dir() || d.join(".vector").is_dir() {
             return d.to_path_buf();
         }
         cur = d.parent();
@@ -444,14 +505,14 @@ pub struct LoadedSettings {
 pub fn load(project_root: &Path, trust_override: bool) -> Result<LoadedSettings> {
     let mut s = Settings::default();
     let mut warnings = vec![];
-    if let Some((l, _)) = read_layer(&vector_home().join("settings.json"))? {
+    if let Some((l, _)) = read_layer(&venus_home().join("settings.json"))? {
         s.apply(l, LayerSource::User, true, &mut warnings);
     }
     // Hash both project files together: trust is granted to their exact content.
     let mut hasher = Sha256::new();
     let mut layers = vec![];
     for f in ["settings.json", "settings.local.json"] {
-        if let Some((l, raw)) = read_layer(&project_root.join(".vector").join(f))? {
+        if let Some((l, raw)) = read_layer(&project_config_dir(project_root).join(f))? {
             hasher.update(f.as_bytes());
             hasher.update(raw.as_bytes());
             layers.push(l);
@@ -470,7 +531,7 @@ pub fn load(project_root: &Path, trust_override: bool) -> Result<LoadedSettings>
     for l in layers {
         s.apply(l, LayerSource::Project, trusted, &mut warnings);
     }
-    if let Ok(m) = std::env::var("VECTOR_MODEL") {
+    if let Some(m) = env_compat("MODEL") {
         s.model = m;
     }
     Ok(LoadedSettings {
@@ -485,7 +546,7 @@ pub mod trust {
     use super::*;
 
     fn store() -> PathBuf {
-        vector_home().join("trust.json")
+        venus_home().join("trust.json")
     }
 
     fn read() -> HashMap<String, String> {
@@ -505,8 +566,34 @@ pub mod trust {
     pub fn grant(root: &Path, hash: &str) -> Result<()> {
         let mut m = read();
         m.insert(root.to_string_lossy().to_string(), hash.to_string());
-        std::fs::create_dir_all(vector_home())?;
+        std::fs::create_dir_all(venus_home())?;
         std::fs::write(store(), serde_json::to_string_pretty(&m)?)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod compat_tests {
+    use super::*;
+
+    #[test]
+    fn project_config_dir_prefers_venus_then_legacy_vector() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        assert_eq!(project_config_dir(root), root.join(".venus"));
+        std::fs::create_dir(root.join(".vector")).unwrap();
+        assert_eq!(project_config_dir(root), root.join(".vector"));
+        std::fs::create_dir(root.join(".venus")).unwrap();
+        assert_eq!(project_config_dir(root), root.join(".venus"));
+    }
+
+    #[test]
+    fn legacy_vector_dir_marks_project_root() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path();
+        std::fs::create_dir(root.join(".vector")).unwrap();
+        let sub = root.join("a/b");
+        std::fs::create_dir_all(&sub).unwrap();
+        assert_eq!(find_project_root(&sub), root);
     }
 }

@@ -48,11 +48,11 @@ pub fn create(repo: &Path, name: &str) -> Result<Worktree> {
         safe.trim_matches('-'),
         &uuid::Uuid::new_v4().simple().to_string()[..6]
     );
-    let path = top.join(".vector").join("worktrees").join(&id);
-    let branch = format!("vector/{id}");
+    let path = top.join(".venus").join("worktrees").join(&id);
+    let branch = format!("venus/{id}");
     std::fs::create_dir_all(path.parent().unwrap())?;
     // Keep worktrees out of `git status` of the main checkout.
-    let ignore = top.join(".vector").join("worktrees").join(".gitignore");
+    let ignore = top.join(".venus").join("worktrees").join(".gitignore");
     if !ignore.exists() {
         let _ = std::fs::write(&ignore, "*\n");
     }
