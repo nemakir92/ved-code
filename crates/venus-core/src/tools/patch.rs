@@ -495,6 +495,22 @@ impl Tool for ApplyPatchTool {
             Err(_) => vec![Subject::Path(ctx.cwd.clone())],
         }
     }
+    fn proposed(&self, input: &Value, ctx: &ToolCtx) -> Vec<super::ProposedFile> {
+        let Ok(ops) = parse(s(input, "patch").unwrap_or("")) else {
+            return vec![];
+        };
+        plan(&ops, ctx)
+            .map(|v| {
+                v.into_iter()
+                    .map(|p| super::ProposedFile {
+                        path: p.path,
+                        original: p.old,
+                        proposed: p.new,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
     fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
         let ops = parse(s(input, "patch")?).ok()?;
         let planned = plan(&ops, ctx).ok()?;

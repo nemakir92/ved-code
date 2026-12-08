@@ -91,6 +91,7 @@ impl Approver for TuiApprover {
             reason,
             always_rule: rule,
             preview: None,
+            files: &[],
         })
         .await
     }

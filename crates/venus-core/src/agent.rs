@@ -611,6 +611,7 @@ impl Agent {
             Decision::Ask(reason) => {
                 let rule = PermissionEngine::suggest_rule(name, tool.kind(), &subject);
                 let preview = tool.preview(&input, ctx);
+                let files = tool.proposed(&input, ctx);
                 match ctx
                     .approver
                     .approve_tool_with_preview(crate::tools::ApprovalRequest {
@@ -620,6 +621,7 @@ impl Agent {
                         reason: &reason,
                         always_rule: &rule,
                         preview: preview.as_deref(),
+                        files: &files,
                     })
                     .await
                 {

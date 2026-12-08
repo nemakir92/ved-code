@@ -84,6 +84,16 @@ pub trait Approver: Send + Sync {
     }
 }
 
+/// One file as a tool call would leave it.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProposedFile {
+    pub path: PathBuf,
+    /// None: the file doesn't exist yet.
+    pub original: Option<String>,
+    /// None: the file will be deleted.
+    pub proposed: Option<String>,
+}
+
 /// Everything a front-end needs to ask the user about one tool call.
 pub struct ApprovalRequest<'a> {
     pub agent: &'a str,
@@ -92,6 +102,7 @@ pub struct ApprovalRequest<'a> {
     pub reason: &'a str,
     pub always_rule: &'a str,
     pub preview: Option<&'a str>,
+    pub files: &'a [ProposedFile],
 }
 
 pub struct DenyAllApprover;
@@ -211,6 +222,11 @@ pub trait Tool: Send + Sync {
     }
     fn preview(&self, _input: &Value, _ctx: &ToolCtx) -> Option<String> {
         None
+    }
+    /// The files this call would change, with full before/after text, so front-ends can show
+    /// a real side-by-side diff. Empty for tools that don't edit files.
+    fn proposed(&self, _input: &Value, _ctx: &ToolCtx) -> Vec<ProposedFile> {
+        vec![]
     }
     /// One-line human summary for approval prompts and the transcript.
     fn summarize(&self, input: &Value) -> String {

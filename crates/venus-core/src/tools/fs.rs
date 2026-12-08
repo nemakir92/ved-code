@@ -166,6 +166,17 @@ impl Tool for WriteTool {
     fn subject(&self, input: &Value, ctx: &ToolCtx) -> Subject {
         path_subject(input, "file_path", ctx)
     }
+    fn proposed(&self, input: &Value, ctx: &ToolCtx) -> Vec<super::ProposedFile> {
+        let (Some(p), Some(content)) = (s(input, "file_path"), s(input, "content")) else {
+            return vec![];
+        };
+        let path = ctx.resolve(p);
+        vec![super::ProposedFile {
+            original: std::fs::read_to_string(&path).ok(),
+            proposed: Some(content.to_string()),
+            path,
+        }]
+    }
     fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
         let path = ctx.resolve(s(input, "file_path")?);
         let content = s(input, "content")?;
@@ -235,6 +246,34 @@ impl Tool for EditTool {
     }
     fn subject(&self, input: &Value, ctx: &ToolCtx) -> Subject {
         path_subject(input, "file_path", ctx)
+    }
+    fn proposed(&self, input: &Value, ctx: &ToolCtx) -> Vec<super::ProposedFile> {
+        let Some(path) = s(input, "file_path").map(|p| ctx.resolve(p)) else {
+            return vec![];
+        };
+        let (Some(old_s), Some(new_s)) = (s(input, "old_string"), s(input, "new_string")) else {
+            return vec![];
+        };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return vec![];
+        };
+        if old_s.is_empty() || !text.contains(old_s) {
+            return vec![];
+        }
+        let all = input
+            .get("replace_all")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let new_text = if all {
+            text.replace(old_s, new_s)
+        } else {
+            text.replacen(old_s, new_s, 1)
+        };
+        vec![super::ProposedFile {
+            path,
+            original: Some(text),
+            proposed: Some(new_text),
+        }]
     }
     fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
         let path = ctx.resolve(s(input, "file_path")?);

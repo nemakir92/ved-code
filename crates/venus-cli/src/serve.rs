@@ -28,6 +28,9 @@ pub const PROTOCOL_VERSION: u32 = 1;
 static ANSI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07").unwrap());
 
+static AUTH_ERR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"no API key for provider '([^']+)'").unwrap());
+
 pub fn strip_ansi(s: &str) -> String {
     ANSI.replace_all(s, "").to_string()
 }
@@ -93,19 +96,31 @@ impl Approver for RpcApprover {
             reason,
             always_rule: rule,
             preview: None,
+            files: &[],
         })
         .await
     }
 
     async fn approve_tool_with_preview(&self, r: ApprovalRequest<'_>) -> Approval {
         let sid = self.sid.lock().unwrap().clone();
+        // Full before/after text lets editors show a real side-by-side diff (skipped for huge files).
+        let files: Vec<Value> = r
+            .files
+            .iter()
+            .filter(|f| {
+                f.original.as_ref().map(|s| s.len()).unwrap_or(0)
+                    + f.proposed.as_ref().map(|s| s.len()).unwrap_or(0)
+                    < 2_000_000
+            })
+            .map(|f| json!({"path": f.path, "original": f.original, "proposed": f.proposed}))
+            .collect();
         let v = self
             .waiting
             .ask(
                 &self.out,
                 "approval/request",
                 json!({"sessionId": sid, "agent": r.agent, "tool": r.tool, "summary": r.summary,
-                       "reason": r.reason, "rule": r.always_rule, "preview": r.preview}),
+                       "reason": r.reason, "rule": r.always_rule, "preview": r.preview, "files": files}),
             )
             .await;
         match v.as_ref().and_then(|v| v["decision"].as_str()) {
@@ -297,6 +312,69 @@ impl Conn {
                 "capabilities": {"streaming": true, "approvals": true, "plans": true, "teams": true, "commands": true}
             })),
             "session/create" => self.create(&p).await,
+            "auth/status" => {
+                let s = crate::login::user_settings();
+                let (active, _) = venus_core::config::Settings::provider_and_model(&s.model);
+                let providers: Vec<Value> = s
+                    .providers
+                    .iter()
+                    .filter(|(_, c)| c.kind != venus_core::config::ProviderKind::Mock)
+                    .map(|(n, c)| {
+                        let src = venus_core::credentials::resolve(n, c.api_key_env.as_deref());
+                        json!({"name": n, "needsKey": venus_core::providers::key_required(n, c),
+                               "hasKey": src.is_some(), "source": src.map(|(_, s)| s.label()),
+                               "keyUrl": crate::login::key_url(n)})
+                    })
+                    .collect();
+                Ok(json!({"model": s.model, "provider": active, "providers": providers}))
+            }
+            "auth/login" => {
+                let provider = param(&p, "provider")?;
+                let key = param(&p, "key")?.trim().to_string();
+                if key.is_empty() || key.chars().any(|c| c.is_whitespace()) {
+                    bail!("that doesn't look like an API key");
+                }
+                let s = crate::login::user_settings();
+                let cfg = s
+                    .providers
+                    .get(provider)
+                    .ok_or_else(|| anyhow!("unknown provider '{provider}'"))?;
+                let verified = match crate::login::verify(cfg, &key).await {
+                    crate::login::Check::Valid => true,
+                    crate::login::Check::Invalid(m) => bail!("{m}"),
+                    crate::login::Check::Unknown(_) => false,
+                };
+                let src = venus_core::credentials::save(provider, &key)?;
+                if let Some(m) = p["model"].as_str() {
+                    crate::wizard::save_model(m)?;
+                }
+                Ok(json!({"saved": true, "verified": verified, "storedIn": src.label()}))
+            }
+            "models/list" => {
+                let s = crate::login::user_settings();
+                let list: Vec<Value> = ["anthropic", "openai", "openrouter"]
+                    .iter()
+                    .flat_map(|p| {
+                        crate::wizard::models_for(p)
+                            .into_iter()
+                            .map(move |(m, d)| json!({"id": format!("{p}/{m}"), "label": d}))
+                    })
+                    .collect();
+                Ok(json!({"current": s.model, "suggested": list}))
+            }
+            "commands/list" => {
+                let mut v: Vec<Value> = crate::session::COMMANDS
+                    .iter()
+                    .map(|(n, a, d)| json!({"name": n, "args": a, "description": d}))
+                    .collect();
+                if let Some(cwd) = p["cwd"].as_str() {
+                    let root = venus_core::config::find_project_root(std::path::Path::new(cwd));
+                    for c in venus_core::extensions::load(&root).commands {
+                        v.push(json!({"name": c.name, "args": "", "description": c.description, "custom": true}));
+                    }
+                }
+                Ok(json!({"commands": v}))
+            }
             "session/list" => {
                 let cwd = std::fs::canonicalize(param(&p, "cwd")?)?;
                 let pdir =
@@ -468,12 +546,18 @@ async fn serve_conn(
                 let m = match r {
                     Ok(v) => json!({"jsonrpc": "2.0", "id": id, "result": v}),
                     Err(e) => {
-                        let code = if format!("{e}").starts_with("method not found") {
+                        let msg = format!("{e:#}");
+                        let code = if msg.starts_with("method not found") {
                             -32601
                         } else {
                             -32000
                         };
-                        json!({"jsonrpc": "2.0", "id": id, "error": err(code, format!("{e:#}"))})
+                        let mut er = err(code, msg.clone());
+                        // Let clients offer sign-in instead of showing a raw error.
+                        if let Some(c) = AUTH_ERR.captures(&msg) {
+                            er["data"] = json!({"kind": "auth", "provider": &c[1]});
+                        }
+                        json!({"jsonrpc": "2.0", "id": id, "error": er})
                     }
                 };
                 let _ = tx.send(m);

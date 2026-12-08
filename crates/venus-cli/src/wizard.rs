@@ -18,7 +18,7 @@ const PROVIDERS: &[(&str, &str)] = &[
     ("lmstudio", "LM Studio — local models, free, private"),
 ];
 
-fn models_for(provider: &str) -> Vec<(&'static str, &'static str)> {
+pub fn models_for(provider: &str) -> Vec<(&'static str, &'static str)> {
     match provider {
         "anthropic" => vec![
             (
@@ -78,7 +78,7 @@ async fn local_models(base: &str) -> Result<Vec<String>> {
 }
 
 /// Set "model" in ~/.venus/settings.json, keeping everything else in the file.
-fn save_model(spec: &str) -> Result<()> {
+pub fn save_model(spec: &str) -> Result<()> {
     let home = config::venus_home();
     std::fs::create_dir_all(&home)?;
     let p = home.join("settings.json");

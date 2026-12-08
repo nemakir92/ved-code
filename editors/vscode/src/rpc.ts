@@ -58,7 +58,7 @@ export class VenusRpc extends EventEmitter {
         const p = this.pending.get(msg.id);
         if (p) {
           this.pending.delete(msg.id);
-          if (msg.error) p.reject(new Error(msg.error.message));
+          if (msg.error) p.reject(Object.assign(new Error(msg.error.message), { data: msg.error.data }));
           else p.resolve(msg.result);
         }
       } else if (msg.method) {
