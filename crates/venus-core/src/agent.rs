@@ -327,6 +327,37 @@ impl Agent {
             };
             self.usage += resp.usage;
             self.last_prompt_tokens = resp.usage.input_tokens as usize;
+            if let Some(a) = &self.ctx.audit {
+                let u = resp.usage;
+                let m = self.provider_spec.as_str();
+                a.count(
+                    "venus.tokens",
+                    &[("model", m), ("type", "input")],
+                    u.input_tokens as f64,
+                );
+                a.count(
+                    "venus.tokens",
+                    &[("model", m), ("type", "output")],
+                    u.output_tokens as f64,
+                );
+                a.count(
+                    "venus.tokens",
+                    &[("model", m), ("type", "cache_read")],
+                    u.cache_read_tokens as f64,
+                );
+                if let Some(price) = crate::pricing::lookup(&self.ctx.settings, m) {
+                    a.count(
+                        "venus.cost.usd",
+                        &[("model", m)],
+                        crate::pricing::cost(&u, &price),
+                    );
+                }
+                a.record(
+                    "model_call",
+                    json!({"agent": self.name, "model": m, "input_tokens": u.input_tokens,
+                    "output_tokens": u.output_tokens, "cache_read_tokens": u.cache_read_tokens}),
+                );
+            }
             self.emit(AgentEvent::Usage {
                 agent: self.name.clone(),
                 usage: resp.usage,
@@ -599,8 +630,32 @@ impl Agent {
             _ => {}
         }
 
+        let audit = ctx.audit.clone();
+        // What the call touched, secrets redacted (a command line can carry a token).
+        let subject_s = redact(&match &subject {
+            crate::security::permissions::Subject::Path(p) => p.display().to_string(),
+            crate::security::permissions::Subject::Command(c) => c.clone(),
+            crate::security::permissions::Subject::Domain(d) => d.clone(),
+            crate::security::permissions::Subject::None => String::new(),
+        })
+        .0;
+        let rec = |a: &crate::audit::Audit, decision: &str, reason: &str| {
+            a.record(
+                "tool_decision",
+                json!({"agent": self.name, "tool": name, "subject": subject_s, "decision": decision,
+                       "reason": reason, "mode": format!("{:?}", ctx.perms.mode()), "input": a.tool_input(&input)}),
+            );
+            a.count(
+                "venus.tool.decisions",
+                &[("tool", name), ("decision", decision)],
+                1.0,
+            );
+        };
         match decision {
             Decision::Deny(r) => {
+                if let Some(a) = &audit {
+                    rec(a, "deny", &r);
+                }
                 self.emit(AgentEvent::PermissionDenied {
                     agent: self.name.clone(),
                     tool: name.into(),
@@ -625,9 +680,21 @@ impl Agent {
                     })
                     .await
                 {
-                    Approval::Once => {}
-                    Approval::Always => ctx.perms.allow_for_session(&rule),
+                    Approval::Once => {
+                        if let Some(a) = &audit {
+                            rec(a, "approved_once", &reason);
+                        }
+                    }
+                    Approval::Always => {
+                        if let Some(a) = &audit {
+                            rec(a, "approved_always", &format!("{reason}; rule {rule}"));
+                        }
+                        ctx.perms.allow_for_session(&rule)
+                    }
                     Approval::Deny(fb) => {
+                        if let Some(a) = &audit {
+                            rec(a, "denied_by_user", fb.as_deref().unwrap_or(""));
+                        }
                         self.emit(AgentEvent::PermissionDenied {
                             agent: self.name.clone(),
                             tool: name.into(),
@@ -640,9 +707,14 @@ impl Agent {
                     }
                 }
             }
-            Decision::Allow => {}
+            Decision::Allow => {
+                if let Some(a) = &audit {
+                    rec(a, "allow", "");
+                }
+            }
         }
 
+        let started = std::time::Instant::now();
         self.emit(AgentEvent::ToolStart {
             agent: self.name.clone(),
             id: id.into(),
@@ -666,6 +738,21 @@ impl Agent {
         } else {
             clean
         };
+        if let Some(a) = &audit {
+            a.record(
+                "tool_result",
+                json!({"agent": self.name, "tool": name, "subject": subject_s, "is_error": out.is_error,
+                       "ms": started.elapsed().as_millis() as u64, "output_bytes": out.content.len()}),
+            );
+            a.count(
+                "venus.tool.calls",
+                &[
+                    ("tool", name),
+                    ("result", if out.is_error { "error" } else { "ok" }),
+                ],
+                1.0,
+            );
+        }
         self.emit(AgentEvent::ToolEnd {
             agent: self.name.clone(),
             id: id.into(),

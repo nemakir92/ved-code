@@ -103,7 +103,7 @@ pub async fn compact(
             break;
         }
     }
-    let split = match split.or_else(|| clean.iter().copied().filter(|i| *i > 0).last()) {
+    let split = match split.or_else(|| clean.iter().copied().rfind(|i| *i > 0)) {
         Some(s) => s,
         None => return Ok(out), // single long turn: elision is all we can do safely
     };

@@ -404,14 +404,11 @@ pub fn render_event(term: &Term, e: &AgentEvent) {
         AgentEvent::AgentStatus { agent, status, .. } => {
             if agent == "main" {
                 if status == "running" {
-                    term.print(&format!(
-                        "{}",
-                        crate::banner::gradient(
-                            "✦ working…",
-                            0.0,
-                            0.6,
-                            crate::banner::color_mode()
-                        )
+                    term.print(&crate::banner::gradient(
+                        "✦ working…",
+                        0.0,
+                        0.6,
+                        crate::banner::color_mode(),
                     ));
                 }
             } else {

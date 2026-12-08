@@ -134,13 +134,16 @@ pub fn path_of(uri: &str) -> PathBuf {
 type Pending = Arc<Mutex<HashMap<i64, oneshot::Sender<Result<Value, String>>>>>;
 
 /// One running language server.
+/// uri → (document version the diagnostics are for, diagnostics)
+type DiagMap = Arc<Mutex<HashMap<String, (Option<i64>, Vec<Value>)>>>;
+
 pub struct Server {
     pub name: String,
     stdin: tokio::sync::Mutex<tokio::process::ChildStdin>,
     next_id: AtomicI64,
     pending: Pending,
     /// uri → (document version the diagnostics are for, diagnostics)
-    diags: Arc<Mutex<HashMap<String, (Option<i64>, Vec<Value>)>>>,
+    diags: DiagMap,
     diag_notify: Arc<Notify>,
     /// uri → version we last sent
     open: Mutex<HashMap<String, i64>>,
@@ -194,7 +197,7 @@ impl Server {
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let pending: Pending = Arc::default();
-        let diags: Arc<Mutex<HashMap<String, (Option<i64>, Vec<Value>)>>> = Arc::default();
+        let diags: DiagMap = Arc::default();
         let diag_notify = Arc::new(Notify::new());
         let server = Arc::new(Server {
             name: name.into(),

@@ -2,6 +2,7 @@
 //! and SDKs.
 
 pub mod agent;
+pub mod audit;
 pub mod checkpoint;
 pub mod checks;
 pub mod compaction;
@@ -11,6 +12,7 @@ pub mod extensions;
 pub mod hooks;
 pub mod instructions;
 pub mod lsp;
+pub mod managed;
 pub mod mcp;
 pub mod net;
 pub mod pricing;

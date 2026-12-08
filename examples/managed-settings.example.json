@@ -1,0 +1,57 @@
+{
+  "message": "Managed by ACME IT \u2014 questions: #dev-tools",
+  "permissions": {
+    "deny": [
+      "Bash(curl:*)",
+      "Bash(scp:*)",
+      "WebFetch"
+    ],
+    "ask": [
+      "Bash(git push:*)"
+    ],
+    "disable_bypass": true,
+    "managed_allow_only": false,
+    "allow": []
+  },
+  "require_sandbox": true,
+  "forbid_sandbox_network": true,
+  "allowed_providers": [
+    "corp"
+  ],
+  "allowed_models": [
+    "corp/claude-*"
+  ],
+  "providers": {
+    "corp": {
+      "kind": "anthropic",
+      "base_url": "https://llm-gateway.acme.internal",
+      "api_key_env": "ACME_LLM_KEY"
+    }
+  },
+  "model": "corp/claude-sonnet-5-5",
+  "disable": [
+    "cloud",
+    "browser"
+  ],
+  "mcp_allowlist": [
+    "github",
+    "jira"
+  ],
+  "audit": {
+    "enabled": true,
+    "dir": "/var/log/venus/{user}",
+    "include_inputs": true
+  },
+  "telemetry": {
+    "otlp_endpoint": "https://otel.acme.internal:4318",
+    "headers": {
+      "authorization": "Bearer ${ACME_OTEL_TOKEN}"
+    },
+    "resource": {
+      "org": "acme"
+    }
+  },
+  "disable_update_check": true,
+  "disable_self_update": false,
+  "require_attestation": true
+}

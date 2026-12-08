@@ -193,7 +193,27 @@ fn replace_exe(target: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 /// `venus update [--check] [--version vX.Y.Z]`
-pub async fn run(check_only: bool, version: Option<String>, force: bool) -> Result<()> {
+pub async fn run(
+    check_only: bool,
+    version: Option<String>,
+    force: bool,
+    verify_attestation: bool,
+) -> Result<()> {
+    let policy = venus_core::managed::load()?;
+    if policy
+        .as_ref()
+        .map(|p| p.disable_self_update)
+        .unwrap_or(false)
+        && !check_only
+    {
+        bail!("updates are managed by your organisation; `venus update` is disabled by policy");
+    }
+    let verify_attestation = verify_attestation
+        || policy
+            .as_ref()
+            .map(|p| p.require_attestation)
+            .unwrap_or(false)
+        || env_compat("VERIFY_ATTESTATION").is_some();
     let cur = current();
     let wanted = match &version {
         Some(v) => parse_tag(v).ok_or_else(|| anyhow!("'{v}' is not a version like 0.4.1"))?,
@@ -247,6 +267,13 @@ pub async fn run(check_only: bool, version: Option<String>, force: bool) -> Resu
             bail!("checksum mismatch for {asset}\n  expected: {expected}\n  actual:   {actual}");
         }
         println!("▲ checksum verified ✓");
+        if verify_attestation {
+            verify_provenance(&tgz, &asset)?;
+            println!(
+                "▲ build provenance verified ✓ (built by {}'s release workflow)",
+                repo()
+            );
+        }
         let bin = extract_binary(&tgz)?;
         let exe = std::env::current_exe()?;
         let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
@@ -258,6 +285,25 @@ pub async fn run(check_only: bool, version: Option<String>, force: bool) -> Resu
     Err(last_err
         .unwrap_or_else(|| anyhow!("no release asset for this platform"))
         .context(format!("download failed from {base}")))
+}
+
+/// Check the GitHub artifact attestation: proves the archive was built by this repository's
+/// release workflow, not just that it matches a checksum published next to it.
+fn verify_provenance(tgz: &[u8], asset: &str) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let f = dir.path().join(asset);
+    std::fs::write(&f, tgz)?;
+    let o = std::process::Command::new("gh")
+        .args(["attestation", "verify", &f.display().to_string(), "--repo", &repo()])
+        .output()
+        .map_err(|_| anyhow!("attestation verification needs the GitHub CLI (`gh`), logged in with `gh auth login`"))?;
+    if !o.status.success() {
+        bail!(
+            "build provenance could NOT be verified for {asset}; not installing.\n{}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

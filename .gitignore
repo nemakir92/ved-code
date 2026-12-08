@@ -3,3 +3,5 @@ target/
 .venus/worktrees/
 __pycache__/
 *.pyc
+book/
+*.cdx.json

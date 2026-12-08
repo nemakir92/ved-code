@@ -187,6 +187,8 @@ pub struct ToolCtx {
     pub team: Arc<Team>,
     /// Language servers for this workspace (None inside worktrees or when disabled).
     pub lsp: Option<Arc<crate::lsp::LspManager>>,
+    /// Audit trail / telemetry, when configured.
+    pub audit: Option<Arc<crate::audit::Audit>>,
 }
 
 impl ToolCtx {

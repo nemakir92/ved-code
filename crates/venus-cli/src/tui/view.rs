@@ -261,7 +261,11 @@ impl Entry {
             } => {
                 let (dot, dot_style) = match (output, is_error) {
                     (None, _) => (
-                        if frame % 2 == 0 { "⏺" } else { "○" },
+                        if frame.is_multiple_of(2) {
+                            "⏺"
+                        } else {
+                            "○"
+                        },
                         Style::default().fg(theme::ACCENT),
                     ),
                     (Some(_), true) => ("⏺", Style::default().fg(theme::RED)),

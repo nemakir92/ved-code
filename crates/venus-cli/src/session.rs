@@ -885,6 +885,10 @@ impl Launched {
         }
         self.session.team.shutdown().await;
         self.main_actor.abort();
+        if let Some(a) = &self.session.ctx.audit {
+            a.record("session_end", serde_json::json!({}));
+            a.flush().await;
+        }
         self.worktree.as_ref().map(|w| w.finish())
     }
 

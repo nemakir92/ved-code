@@ -108,6 +108,17 @@ struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+enum AuditCmd {
+    /// Check that audit files are complete and unmodified (hash chain)
+    Verify { files: Vec<PathBuf> },
+    /// Show the most recent audit records
+    Tail {
+        #[arg(short, default_value_t = 20)]
+        n: usize,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 enum BrowserCmd {
     /// Show which browser the Browser tool will use
     Check,
@@ -149,6 +160,7 @@ enum CloudCmd {
 }
 
 #[derive(Subcommand, Debug)]
+#[allow(clippy::large_enum_variant)] // parsed once from the command line
 enum DaemonCmd {
     /// Add (or replace) a job
     Add {
@@ -231,6 +243,9 @@ enum Cmd {
         /// Reinstall even if already up to date
         #[arg(long)]
         force: bool,
+        /// Also verify the GitHub build-provenance attestation (needs `gh`)
+        #[arg(long)]
+        verify_attestation: bool,
     },
     /// Measure the agent on a task suite (`smoke` = built-in), or produce SWE-bench predictions
     Eval {
@@ -283,6 +298,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: BrowserCmd,
     },
+    /// Inspect the audit trail
+    Audit {
+        #[command(subcommand)]
+        cmd: AuditCmd,
+    },
+    /// Show the organisation policy (managed settings) in force, if any
+    Policy,
     /// Scheduled background jobs with notifications
     Daemon {
         #[command(subcommand)]
@@ -417,6 +439,10 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
             Err(e)
         }
     };
+    if let Some(a) = &rt.agent.ctx.audit {
+        a.record("session_end", serde_json::json!({"ok": res.is_ok()}));
+        a.flush().await;
+    }
     let usage: Usage = tracker.total_usage();
     let _ = rt.agent.usage;
     let (cost, unpriced) = tracker.cost();
@@ -464,6 +490,25 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
         s.sandbox.mode,
         s.sandbox.network
     );
+    if let Some(p) = &s.managed {
+        println!(
+            "policy:         {}{}",
+            p.source
+                .as_ref()
+                .map(|s| s.display().to_string())
+                .unwrap_or_default(),
+            p.message
+                .as_ref()
+                .map(|m| format!(" — {m}"))
+                .unwrap_or_default()
+        );
+    }
+    if s.audit.enabled {
+        println!("audit log:      {}", audit_dir(s).display());
+    }
+    if let Some(e) = &s.telemetry.otlp_endpoint {
+        println!("telemetry:      OTLP → {e}");
+    }
     println!(
         "browser:        {}",
         venus_core::tools::browser::find_browser(s.browser.path.as_deref())
@@ -618,12 +663,18 @@ async fn main() {
     if let Some(msg) = config::migrate_legacy_home() {
         eprintln!("{}{msg}{}", term::DIM, term::RESET);
     }
-    let code = match real_main(cli).await {
-        Ok(c) => c,
+    let code = match policy_gate(&cli).and(Ok(())) {
         Err(e) => {
             eprintln!("{}error:{} {e:#}", term::RED, term::RESET);
-            1
+            std::process::exit(1);
         }
+        Ok(()) => match real_main(cli).await {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("{}error:{} {e:#}", term::RED, term::RESET);
+                1
+            }
+        },
     };
     std::process::exit(code);
 }
@@ -684,6 +735,104 @@ async fn real_main(cli: Cli) -> Result<i32> {
             } else {
                 serve::run_ws(*port, allow_origin.clone()).await
             };
+        }
+        Some(Cmd::Policy) => {
+            match venus_core::managed::load()? {
+                None => println!(
+                    "No organisation policy. (Admins deploy one at {}.)",
+                    venus_core::managed::system_path().display()
+                ),
+                Some(p) => {
+                    println!(
+                        "Policy: {}",
+                        p.source
+                            .as_ref()
+                            .map(|s| s.display().to_string())
+                            .unwrap_or_default()
+                    );
+                    if let Some(m) = &p.message {
+                        println!("{m}");
+                    }
+                    println!("{}", serde_json::to_string_pretty(&p)?);
+                }
+            }
+            return Ok(0);
+        }
+        Some(Cmd::Audit { cmd }) => {
+            let s = config::load(&find_project_root(&cwd), false)?.settings;
+            let dir = audit_dir(&s);
+            match cmd {
+                AuditCmd::Verify { files } => {
+                    let files: Vec<PathBuf> = if files.is_empty() {
+                        let mut v: Vec<PathBuf> = std::fs::read_dir(&dir)
+                            .map(|r| {
+                                r.flatten()
+                                    .map(|e| e.path())
+                                    .filter(|p| {
+                                        p.extension().map(|e| e == "jsonl").unwrap_or(false)
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        v.sort();
+                        v
+                    } else {
+                        files.clone()
+                    };
+                    if files.is_empty() {
+                        println!("No audit files in {} (is the audit log enabled? \"audit\": {{\"enabled\": true}})", dir.display());
+                        return Ok(1);
+                    }
+                    let mut bad = false;
+                    for f in files {
+                        match venus_core::audit::verify(&f) {
+                            Ok(n) => println!("✓ {} — {n} records, chain intact", f.display()),
+                            Err((line, why)) => {
+                                bad = true;
+                                println!("✗ {} — line {line}: {why}", f.display())
+                            }
+                        }
+                    }
+                    return Ok(if bad { 1 } else { 0 });
+                }
+                AuditCmd::Tail { n } => {
+                    let mut v: Vec<PathBuf> = std::fs::read_dir(&dir)
+                        .map(|r| r.flatten().map(|e| e.path()).collect())
+                        .unwrap_or_default();
+                    v.sort();
+                    let Some(last) = v.pop() else {
+                        println!("No audit records in {}", dir.display());
+                        return Ok(0);
+                    };
+                    let text = std::fs::read_to_string(&last)?;
+                    let lines: Vec<&str> = text.lines().collect();
+                    for l in &lines[lines.len().saturating_sub(*n)..] {
+                        let r: serde_json::Value = serde_json::from_str(l).unwrap_or_default();
+                        println!(
+                            "{}  {:<14} {:<10} {:<16} {}",
+                            r["ts"].as_str().unwrap_or("").get(..19).unwrap_or(""),
+                            r["event"].as_str().unwrap_or(""),
+                            r["tool"].as_str().unwrap_or(""),
+                            r["decision"]
+                                .as_str()
+                                .map(String::from)
+                                .or_else(|| r["is_error"].as_bool().map(|e| if e {
+                                    "error".into()
+                                } else {
+                                    "ok".into()
+                                }))
+                                .unwrap_or_default(),
+                            r["subject"]
+                                .as_str()
+                                .unwrap_or("")
+                                .chars()
+                                .take(80)
+                                .collect::<String>()
+                        );
+                    }
+                    return Ok(0);
+                }
+            }
         }
         Some(Cmd::Browser { cmd }) => {
             let settings = config::load(&find_project_root(&cwd), false)?.settings;
@@ -801,8 +950,9 @@ async fn real_main(cli: Cli) -> Result<i32> {
             check,
             version,
             force,
+            verify_attestation,
         }) => {
-            update::run(*check, version.clone(), *force).await?;
+            update::run(*check, version.clone(), *force, *verify_attestation).await?;
             return Ok(0);
         }
         Some(Cmd::Loop {
@@ -868,6 +1018,42 @@ async fn real_main(cli: Cli) -> Result<i32> {
     } else {
         repl::run(&cli, cwd, prompt).await
     }
+}
+
+/// Refuse features the organisation's policy switches off, before anything starts.
+fn policy_gate(cli: &Cli) -> Result<()> {
+    let Some(p) = venus_core::managed::load()? else {
+        return Ok(());
+    };
+    let feature = match &cli.cmd {
+        Some(Cmd::Cloud { .. }) => Some("cloud"),
+        Some(Cmd::Daemon { .. }) => Some("daemon"),
+        Some(Cmd::Eval { .. }) => Some("eval"),
+        Some(Cmd::Serve { .. }) => Some("serve"),
+        _ => None,
+    };
+    if let Some(f) = feature {
+        if p.disabled(f) {
+            anyhow::bail!(
+                "`venus {f}` is disabled by your organisation's policy{}",
+                p.message
+                    .as_ref()
+                    .map(|m| format!(" ({m})"))
+                    .unwrap_or_default()
+            );
+        }
+    }
+    Ok(())
+}
+
+fn audit_dir(s: &config::Settings) -> PathBuf {
+    s.audit
+        .dir
+        .as_deref()
+        .map(|d| {
+            config::expand_tilde(&d.replace("{user}", &std::env::var("USER").unwrap_or_default()))
+        })
+        .unwrap_or_else(|| config::venus_home().join("audit"))
 }
 
 fn chrono_now() -> String {

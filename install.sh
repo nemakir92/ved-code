@@ -10,6 +10,7 @@
 #                      | VENUS_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
 #                      | VENUS_TARGET         override the detected target triple
 #   --uninstall                                remove the installed binary
+#   VENUS_VERIFY_ATTESTATION=1                 also verify the GitHub build-provenance attestation (needs gh)
 #
 # Every download is verified against its published SHA-256 checksum before anything is installed.
 # No sudo is needed for the default install location.
@@ -109,6 +110,13 @@ actual="$(sha256 "$TMP/$ASSET")"
   expected: $expected
   actual:   $actual"
 info "checksum verified ${G}✓${N}"
+
+# Optional: prove the archive came from this repository's release workflow (GitHub attestation).
+if [ "${VENUS_VERIFY_ATTESTATION:-}" = 1 ]; then
+  command -v gh >/dev/null 2>&1 || die "VENUS_VERIFY_ATTESTATION=1 needs the GitHub CLI (gh), logged in"
+  gh attestation verify "$TMP/$ASSET" --repo "$REPO" >/dev/null 2>&1 || die "build provenance could not be verified for $ASSET — not installing"
+  info "build provenance verified ${G}✓${N}"
+fi
 
 tar -xzf "$TMP/$ASSET" -C "$TMP"
 BIN="$(find "$TMP" -type f -name venus | head -n 1)"

@@ -49,6 +49,14 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * `venus cloud run`: disposable Docker/Podman containers, key-injecting proxy (keys never in the container), result as a branch or PR.
 * Browser tool (v0.6.2): headless Chrome over CDP with request filtering; clipboard image paste in the terminal (Ctrl+V / Alt+V, `/image`).
 
+## v0.7: trust and adoption (Tier 4) ✅
+* **Signed releases**: GitHub build-provenance attestations for every archive and the VS Code extension, a CycloneDX SBOM with its own attestation, `cargo-deny` in CI (advisories, licences, bans, sources), and optional attestation checks in `install.sh` and `venus update --verify-attestation`.
+* **Homebrew**: `brew install nemakir92/tap/venus`; the release workflow renders the formula and updates the tap.
+* **Managed settings** that only tighten: deny/ask rules, `disable_bypass`, `managed_allow_only`, required sandbox, provider and model allow-lists, feature switches, MCP allow-list, update controls; `venus policy`.
+* **Audit log** (hash-chained JSONL, `venus audit verify|tail`) and **OpenTelemetry** export (OTLP/HTTP logs and metrics).
+* **Docs and community**: mdBook site published to GitHub Pages, admin and configuration guides, SECURITY/CONTRIBUTING/CODE_OF_CONDUCT, issue and PR templates, CHANGELOG.
+* Deferred: a native Windows sandbox (AppContainer / Job Objects); Windows remains supported through WSL2. Other package managers (Scoop, winget, apt) are not planned yet.
+
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). Next: extended thinking / reasoning-effort controls.
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.
@@ -56,7 +64,7 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * **Native browser tool:** a headless Chromium driven over CDP (`chromiumoxide`) with `navigate`, `click`, `type`, `screenshot`, DOM snapshot and console/network logs, so the agent can check UI changes against a local dev server. It sits under a separate `Browser` permission kind with a domain allow-list.
 * **Computer use:** screenshots plus input events behind an explicit per-app approval.
 * **`venus daemon`:** cron-like scheduled jobs and watch triggers (file changes, CI status, a webhook) that run headless sessions and send notifications to Slack, email or desktop.
-* PDF/DOCX reading in `Read`, MCP OAuth, a native Windows sandbox (AppContainer / Job Objects), and a plugin marketplace (`venus plugin install <git-url>` with pinned hashes).
+* PDF/DOCX reading in `Read`, MCP OAuth, replacing `chrono` with `jiff`, a native Windows sandbox (AppContainer / Job Objects), and a plugin marketplace (`venus plugin install <git-url>` with pinned hashes).
 
 ## Phase 3: platform and surfaces
 * **`venus serve`:** a JSON-RPC-over-WebSocket/stdio app server exposing `session.create/resume`, `turn.start/interrupt`, an event stream and approval requests. This is the single integration point for:

@@ -414,7 +414,7 @@ impl Tool for GlobTool {
                     break;
                 }
             }
-            hits.sort_by(|a, b| b.0.cmp(&a.0));
+            hits.sort_by_key(|x| std::cmp::Reverse(x.0));
             hits
         })
         .await

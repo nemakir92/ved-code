@@ -60,6 +60,12 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write      # signs the provenance attestations (Sigstore, keyless)
+      attestations: write
+    env:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -71,14 +77,46 @@ jobs:
           cd editors/vscode && npm ci --no-audit --no-fund && npm run compile
           npx vsce package --no-dependencies -o ../../dist/venus-code-vscode.vsix
           cd ../../dist && sha256sum venus-code-vscode.vsix > venus-code-vscode.vsix.sha256
+      - uses: dtolnay/rust-toolchain@stable
+      - name: SBOM (CycloneDX)
+        run: |
+          cargo install cargo-cyclonedx --locked
+          cargo cyclonedx --format json --spec-version 1.5 --target all
+          cp crates/venus-cli/venus-code.cdx.json dist/venus-code-${GITHUB_REF_NAME}.cdx.json
+          cd dist && sha256sum venus-code-${GITHUB_REF_NAME}.cdx.json > venus-code-${GITHUB_REF_NAME}.cdx.json.sha256
       - name: Combined checksums
         run: cd dist && cat *.sha256 > SHA256SUMS && ls -la
+      - name: Build provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.vsix
+      - name: SBOM attestation
+        uses: actions/attest-sbom@v2
+        with:
+          subject-path: dist/*.tar.gz
+          sbom-path: dist/venus-code-${{ github.ref_name }}.cdx.json
+      - name: Homebrew formula
+        run: |
+          python3 packaging/homebrew/render.py "${GITHUB_REF_NAME#v}" dist > dist/venus.rb
+      - name: Update the Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        env:
+          TAP: ${{ vars.HOMEBREW_TAP || format('{0}/homebrew-tap', github.repository_owner) }}
+        run: |
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP}.git" tap
+          mkdir -p tap/Formula && cp dist/venus.rb tap/Formula/venus.rb
+          cd tap && git config user.name "venus-release" && git config user.email "release@users.noreply.github.com"
+          git add Formula/venus.rb && git commit -m "venus ${GITHUB_REF_NAME}" && git push
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.tar.gz
             dist/*.vsix
+            dist/*.cdx.json
             dist/*.sha256
             dist/SHA256SUMS
+            dist/venus.rb
             install.sh
           generate_release_notes: true

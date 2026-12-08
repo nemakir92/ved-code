@@ -47,6 +47,9 @@ pub(crate) fn retryable_stream_error(e: &anyhow::Error) -> bool {
 
 /// Resolve "provider/model" into a provider instance and the bare model id.
 pub fn build(settings: &Settings, spec: &str) -> Result<(Arc<dyn Provider>, String)> {
+    if let Some(p) = &settings.managed {
+        p.check_model(spec).map_err(|e| anyhow!(e))?;
+    }
     let (pname, model) = Settings::provider_and_model(spec);
     let cfg = settings
         .providers

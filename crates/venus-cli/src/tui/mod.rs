@@ -557,13 +557,9 @@ impl App {
                     self.history_next();
                 }
             }
-            (KeyCode::Char(c), false, false) | (KeyCode::Char(c), false, true)
-                if !alt || c.is_alphanumeric() =>
-            {
-                if !alt {
-                    self.input.insert(c);
-                    self.completion = 0;
-                }
+            (KeyCode::Char(c), false, false) | (KeyCode::Char(c), false, true) if !alt => {
+                self.input.insert(c);
+                self.completion = 0;
             }
             _ => {}
         }
@@ -1400,7 +1396,7 @@ impl App {
         right.push(Span::raw(" "));
         let lw: usize = left.iter().map(|s| s.width()).sum();
         let rw: usize = right.iter().map(|s| s.width()).sum();
-        if lw + rw + 1 <= w {
+        if lw + rw < w {
             left.push(Span::raw(" ".repeat(w - lw - rw)));
             left.extend(right);
             Line::from(left)

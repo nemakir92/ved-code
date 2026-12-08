@@ -19,3 +19,12 @@ jobs:
         with: { node-version: 22 }
       - name: VS Code extension
         run: cd editors/vscode && npm ci --no-audit --no-fund && npm run compile && npm test
+
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans sources
+

@@ -91,3 +91,38 @@ Teammates are ordinary agents under the same controls. They inherit the permissi
 * Opening a page is permission-checked per domain like `WebFetch`, so the default mode asks and an "always" rule looks like `Browser(domain:localhost)`. Page text, console output and evaluation results are redacted for secrets and returned inside `<untrusted_web_content>` markers.
 * The browser keeps Chrome's own sandbox when it can start. Where the OS blocks it (AppArmor user-namespace limits on Ubuntu 24.04+, or running as root in containers), Venus runs it without, says so in the session, and the request filter and throwaway profile still apply. `browser.path` and `browser.allowed_hosts` in a project's settings apply only once the project is trusted.
 
+## Verifying a release
+
+Each release publishes, for every archive:
+
+* a **SHA-256 checksum**, which `install.sh` and `venus update` always check;
+* a **build-provenance attestation**: a Sigstore-signed statement from GitHub that the file was
+  built by this repository's release workflow from a specific commit;
+* a **CycloneDX SBOM** (`venus-code-vX.Y.Z.cdx.json`) listing every Rust dependency, itself attested.
+
+Check them with the GitHub CLI:
+
+```bash
+gh attestation verify venus-x86_64-unknown-linux-musl.tar.gz --repo nemakir92/venus-code
+VENUS_VERIFY_ATTESTATION=1 sh install.sh         # the installer refuses unverified archives
+venus update --verify-attestation                # so does the updater (or set require_attestation in policy)
+```
+
+CI runs `cargo deny check` on every push: known vulnerabilities (RustSec), licences outside the
+allow-list in `deny.toml`, and crates from unknown registries or git sources all fail the build.
+
+## Organisation policy, audit and telemetry (v0.7)
+
+* **Managed settings** are read from a system path that users normally can't write
+  (`/etc/venus/managed-settings.json` and the macOS and Windows equivalents). They are applied
+  after user and project settings and only tighten them. A policy file that exists but can't be
+  parsed stops Venus rather than being ignored. `VENUS_MANAGED_SETTINGS` is honoured only when no
+  system policy exists, so it can't replace a deployed one.
+* **Audit records** are JSON Lines with mode 0600. Each line includes the SHA-256 of the line
+  before it, so `venus audit verify` finds removed or edited records. Command lines, paths and tool
+  inputs pass through the secret redactor first. Inputs can be left out entirely with
+  `include_inputs: false`.
+* **Telemetry is off unless configured**, and only your own settings or a managed policy can switch
+  it on. Project settings can't, so a repository can't send your session to its own collector.
+  Tool inputs are not exported unless `telemetry.include_inputs` is set.
+

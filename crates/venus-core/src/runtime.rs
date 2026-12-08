@@ -80,6 +80,9 @@ pub struct Runtime {
     pub team: Arc<crate::team::Team>,
 }
 
+/// A built provider and the model id it serves.
+type ProviderEntry = (Arc<dyn Provider>, String);
+
 /// Builds subagents on demand for the Task tool.
 struct SubagentFactory {
     settings: Arc<Settings>,
@@ -88,7 +91,7 @@ struct SubagentFactory {
     hooks: Arc<Hooks>,
     extensions: Arc<Extensions>,
     sandboxed: bool,
-    providers: Mutex<HashMap<String, (Arc<dyn Provider>, String)>>,
+    providers: Mutex<HashMap<String, ProviderEntry>>,
 }
 
 const SUBAGENT_ROLE: &str = "You are a subagent. Complete the delegated task autonomously and end with a concise, complete report of findings/changes — the parent only sees your final message.";
@@ -322,7 +325,18 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     if let Some(t) = opts.max_turns {
         settings.max_turns = t;
     }
-    settings.permissions.allow.extend(opts.allowed_tools);
+    let policy = settings.managed.clone();
+    if policy
+        .as_ref()
+        .map(|p| p.permissions.managed_allow_only)
+        .unwrap_or(false)
+    {
+        if !opts.allowed_tools.is_empty() {
+            warnings.push("--allowed-tools is ignored: your organisation's policy only allows its own allow-rules".into());
+        }
+    } else {
+        settings.permissions.allow.extend(opts.allowed_tools);
+    }
     settings.permissions.deny.extend(opts.disallowed_tools);
 
     // Whole-session worktree isolation.
@@ -338,6 +352,16 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     };
 
     let mode = opts.mode.or(settings.permissions.mode).unwrap_or_default();
+    if let Some(p) = &policy {
+        if p.permissions.disable_bypass
+            && (mode == PermissionMode::Bypass || opts.dangerously_skip_sandbox)
+        {
+            anyhow::bail!("bypass mode and --dangerously-skip-sandbox are disabled by your organisation's policy ({})", p.source.as_ref().map(|s| s.display().to_string()).unwrap_or_default());
+        }
+        if p.require_sandbox && opts.dangerously_skip_sandbox {
+            anyhow::bail!("your organisation's policy requires the OS sandbox; --dangerously-skip-sandbox is not allowed");
+        }
+    }
     let sandbox_kind = if opts.dangerously_skip_sandbox {
         SandboxKind::None
     } else {
@@ -467,8 +491,24 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
             opts.dangerously_skip_sandbox,
         ))
     });
+    let audit = crate::audit::Audit::from_settings(
+        &settings,
+        session
+            .as_ref()
+            .map(|s| s.id.as_str())
+            .unwrap_or("ephemeral"),
+        &cwd,
+    );
+    if let Some(a) = &audit {
+        a.record(
+            "session_start",
+            serde_json::json!({"model": settings.model, "mode": format!("{mode:?}"),
+                "sandbox": format!("{sandbox_kind:?}"), "resumed": opts.resume.is_some() || opts.continue_latest}),
+        );
+    }
     let ctx = ToolCtx {
         lsp,
+        audit,
         agent_name: "main".into(),
         cwd: cwd.clone(),
         project_dir: pdir.clone(),

@@ -1,0 +1,33 @@
+# Configuration reference
+
+Settings are JSON, merged in this order (later wins, except where noted):
+
+1. built-in defaults
+2. `~/.venus/settings.json`: your settings
+3. `<project>/.venus/settings.json` and `settings.local.json`. Anything that can run code
+   (hooks, MCP servers, checks, language servers, allow-rules, providers, browser settings) applies
+   only after you trust the project (`venus trust`).
+4. the organisation's **managed settings**, which can only tighten. See [Administration](admin.md).
+
+| Key | Meaning |
+|---|---|
+| `model`, `small_model` | `provider/model`; the small model handles compaction and `model: small` subagents (`"none"` disables it) |
+| `providers` | extra or overriding endpoints: `{kind: "anthropic"\|"openai", base_url, api_key_env, extra_headers}` |
+| `permissions` | `mode`, `allow`, `ask`, `deny` rules (e.g. `Bash(npm test:*)`, `Edit(src/**)`, `WebFetch(domain:docs.rs)`), `additional_directories` |
+| `sandbox` | `mode` (`auto`\|`required`\|`off`), `network`, `writable_paths` |
+| `hooks` | lifecycle hooks: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact` |
+| `mcp_servers` | MCP servers (stdio `command`/`args`/`env`, or `url`/`headers`) |
+| `checks` | commands run after edits: `{name, command, paths, when: "before_finish"\|"after_edit", timeout_secs}` |
+| `lsp`, `lsp_servers`, `lsp_wait_ms` | language servers for diagnostics and the `Lsp` tool |
+| `browser` | `path` to Chrome/Chromium/Edge, `allowed_hosts` (private-network hosts the Browser tool may open) |
+| `stream` | show replies as they are written (default `true`) |
+| `pricing` | USD per million tokens per model, for the cost display |
+| `context_window`, `compact_threshold`, `max_turns`, `max_output_tokens` | context and loop limits |
+| `audit` | `{enabled, dir, include_inputs}`: local hash-chained audit log (your settings or policy only) |
+| `telemetry` | `{otlp_endpoint, headers, resource, include_inputs}`: OpenTelemetry export (your settings or policy only) |
+| `update_check` | daily new-version notice (your settings only) |
+| `env.passthrough` | secret-looking environment variables that shell commands may still see |
+
+Environment variables: `VENUS_HOME`, `VENUS_MODEL`, `VENUS_CA_BUNDLE`, `VENUS_NO_KEYCHAIN`,
+`VENUS_NO_UPDATE_CHECK`, `VENUS_CLASSIC`, `VENUS_BROWSER`, `VENUS_MANAGED_SETTINGS` (testing only),
+and provider keys such as `ANTHROPIC_API_KEY`.

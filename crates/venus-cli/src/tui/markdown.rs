@@ -150,15 +150,17 @@ impl R {
 
     fn gap(&mut self) {
         // Blank line between top-level blocks; lists stay tight.
-        if self.blocks > 0 && self.lists.is_empty() && self.table.is_none() {
-            if self.out.last().map(|l| l.width() > 0).unwrap_or(false) {
-                let p = if self.quote > 0 {
-                    vec![Span::styled("│", Style::default().fg(theme::DIM))]
-                } else {
-                    self.rest.clone()
-                };
-                self.out.push(Line::from(p));
-            }
+        if self.blocks > 0
+            && self.lists.is_empty()
+            && self.table.is_none()
+            && self.out.last().map(|l| l.width() > 0).unwrap_or(false)
+        {
+            let p = if self.quote > 0 {
+                vec![Span::styled("│", Style::default().fg(theme::DIM))]
+            } else {
+                self.rest.clone()
+            };
+            self.out.push(Line::from(p));
         }
     }
 

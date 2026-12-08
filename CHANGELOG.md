@@ -1,0 +1,53 @@
+# Changelog
+
+All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
+versions may change behaviour.
+
+## 0.7.0
+**Enterprise and open source (Tier 4).**
+- Managed settings: a machine-wide policy (`/etc/venus/managed-settings.json`, macOS and Windows
+  equivalents) that only tightens. It can force deny/ask rules, disable bypass and
+  `--dangerously-skip-sandbox`, require the sandbox, limit providers and models, override providers,
+  switch off features (browser, web, mcp, hooks, cloud, daemon, eval, serve), allow-list MCP servers,
+  and turn on the audit log, telemetry and attested updates. `venus policy` shows it.
+- Audit log: hash-chained JSON Lines of sessions, permission decisions, tool results and model
+  usage, with secrets redacted. `venus audit verify` and `venus audit tail` read it.
+- OpenTelemetry: OTLP/HTTP export of the audit records as logs, plus token, cost and tool-call metrics.
+- Signed releases: GitHub build-provenance and SBOM attestations, a CycloneDX SBOM, and cargo-deny
+  in CI. `venus update --verify-attestation` and `VENUS_VERIFY_ATTESTATION=1` for the installer.
+- Homebrew formula generated for each release, with optional automatic tap updates.
+- Security policy, contributing guide, code of conduct, issue and PR templates, and a docs site.
+
+## 0.6.2
+- Browser tool: headless Chrome/Chromium/Edge over DevTools. It reads pages as text with element refs,
+  clicks, types, takes screenshots the model sees, and reads console and network errors. Requests are
+  filtered (metadata and private addresses blocked) and each run gets a throwaway profile.
+- Clipboard image paste in the terminal (Ctrl+V / Alt+V, `/image`), including the Windows clipboard from WSL.
+
+## 0.6.1
+- VS Code extension rebuilt: in-panel sign-in, native side-by-side diff review with Accept/Reject,
+  editor context, `@` file mentions, slash menu, mode and model pickers, history, tabs and image paste.
+
+## 0.6.0
+- `venus serve` (JSON-RPC over stdio and authenticated WebSocket), the VS Code extension,
+  `venus daemon` (scheduled jobs and notifications), and `venus cloud run` (disposable containers with
+  a key-injecting proxy, results returned as a branch or PR).
+
+## 0.5.x
+- Streaming replies, `ApplyPatch`, automatic checks, LSP tools and diagnostics, the `Symbols` index,
+  context tuning, small-model routing, and the `venus eval` harness (SWE-bench, Terminal-Bench adapter).
+- 0.5.1: the sandbox resolves symlinked credential directories; added a sandbox self-test.
+
+## 0.4.0
+- Full-screen terminal UI, cost and context status line, `venus update`, `venus login` (OS keychain)
+  and the first-run setup wizard.
+
+## 0.3.0
+- Renamed Vector Code → Venus Code (with automatic migration).
+
+## 0.2.0
+- Agent teams: parallel teammates, shared task board and messaging.
+
+## 0.1.0
+- First release: agent loop, providers, tools, permission modes, OS sandbox, hooks, MCP, subagents,
+  worktrees, checkpoints, memory, headless mode and the Python SDK.

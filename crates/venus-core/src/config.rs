@@ -205,6 +205,13 @@ pub struct Settings {
     /// How long to wait for a language server's diagnostics after an edit.
     pub lsp_wait_ms: u64,
     pub browser: BrowserSettings,
+    /// Local audit trail of permission decisions and tool calls.
+    pub audit: crate::managed::AuditSettings,
+    /// OpenTelemetry (OTLP/HTTP) export of the same records plus usage metrics.
+    pub telemetry: crate::managed::TelemetrySettings,
+    /// The organisation's managed policy, when one is deployed.
+    #[serde(skip)]
+    pub managed: Option<std::sync::Arc<crate::managed::ManagedPolicy>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
@@ -303,6 +310,9 @@ impl Default for Settings {
             lsp_servers: BTreeMap::new(),
             lsp_wait_ms: 3000,
             browser: BrowserSettings::default(),
+            audit: Default::default(),
+            telemetry: Default::default(),
+            managed: None,
         }
     }
 }
@@ -336,6 +346,8 @@ pub struct SettingsLayer {
     pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
     pub lsp_wait_ms: Option<u64>,
     pub browser: Option<BrowserSettings>,
+    pub audit: Option<crate::managed::AuditSettings>,
+    pub telemetry: Option<crate::managed::TelemetrySettings>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,6 +394,18 @@ impl Settings {
         }
         // Prices only affect the cost display, so any layer may set them.
         self.pricing.extend(l.pricing);
+        // Audit and telemetry decide where data goes, so only your own settings may set them
+        // (a repository must not be able to send your session to its own collector).
+        if src == LayerSource::User {
+            if let Some(a) = l.audit {
+                self.audit = a;
+            }
+            if let Some(t) = l.telemetry {
+                self.telemetry = t;
+            }
+        } else if l.telemetry.is_some() || l.audit.is_some() {
+            warnings.push("audit / telemetry settings in project files are ignored".into());
+        }
         if let Some(v) = l.update_check {
             // A repository must not be able to silence update notices.
             if src == LayerSource::User {
@@ -675,6 +699,9 @@ pub fn load(project_root: &Path, trust_override: bool) -> Result<LoadedSettings>
     }
     if let Some(m) = env_compat("MODEL") {
         s.model = m;
+    }
+    if let Some(policy) = crate::managed::load()? {
+        policy.apply(&mut s, &mut warnings);
     }
     Ok(LoadedSettings {
         settings: s,

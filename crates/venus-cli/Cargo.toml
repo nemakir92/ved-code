@@ -1,6 +1,7 @@
 [package]
 name = "venus-code"
 version.workspace = true
+publish = false
 edition.workspace = true
 license.workspace = true
 
@@ -36,6 +37,5 @@ tokio-tungstenite.workspace = true
 regex.workspace = true
 uuid.workspace = true
 chrono.workspace = true
-
-[dev-dependencies]
 tempfile.workspace = true
+

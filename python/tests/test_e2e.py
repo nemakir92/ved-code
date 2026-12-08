@@ -829,6 +829,96 @@ class E2E(unittest.TestCase):
         ev = self.run_venus([[{"tool": "Browser", "input": {"action": "navigate", "url": "http://localhost:9/"}}], [{"text": "x"}]])
         self.assertTrue(any("Browser" in d or "approval" in d or "denied" in d.lower() or "non-interactively" in d for d in self.denials(ev)), self.denials(ev))
 
+    # ---- v0.7: managed settings, audit log, OpenTelemetry ---------------------------------------
+    def policy(self, obj):
+        path = os.path.join(self.tmp, "managed-settings.json")
+        with open(path, "w") as f:
+            json.dump(obj, f)
+        return {"VENUS_MANAGED_SETTINGS": path}
+
+    def test_managed_policy_is_enforced(self):
+        pol = self.policy({"message": "Managed by ACME IT", "permissions": {"deny": ["Bash(curl:*)"], "disable_bypass": True,
+                           "managed_allow_only": True, "allow": ["Read"]},
+                           "allowed_providers": ["mock"], "disable": ["cloud", "browser"]})
+        ev = self.run_venus([[{"tool": "Bash", "input": {"command": "curl -s http://example.com"}},
+                              {"tool": "Bash", "input": {"command": "touch x.txt"}},
+                              {"tool": "Browser", "input": {"action": "navigate", "url": "http://localhost:1/"}}],
+                             [{"text": "x"}]], "--allowed-tools", "Bash", extra_env=pol)
+        d = self.denials(ev)
+        self.assertEqual(len(d), 3, d)  # curl denied; --allowed-tools Bash ignored so touch isn't pre-approved; Browser disabled
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "x.txt")))
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_NO_KEYCHAIN": "1", **pol}
+        p = subprocess.run([BIN, "-p", "hi", "-m", "mock/m", "--permission-mode", "bypass"], cwd=self.repo, env=env,
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("disabled by your organisation", p.stderr)
+        p = subprocess.run([BIN, "-p", "hi", "-m", "openai/gpt-5.5"], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("not allowed by your organisation", p.stderr)
+        p = subprocess.run([BIN, "cloud", "run", "x"], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("disabled by your organisation", p.stderr)
+        p = subprocess.run([BIN, "policy"], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("Managed by ACME IT", p.stdout)
+        # an invalid policy fails closed
+        bad = os.path.join(self.tmp, "bad.json")
+        with open(bad, "w") as f:
+            f.write("{not json")
+        p = subprocess.run([BIN, "-p", "hi", "-m", "mock/m"], cwd=self.repo, env={**env, "VENUS_MANAGED_SETTINGS": bad},
+                           capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("managed settings", p.stderr)
+
+    def test_audit_log_chain_and_otel_export(self):
+        got = {"logs": [], "metrics": []}
+
+        class Collector(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                got["logs" if self.path.endswith("/v1/logs") else "metrics"].append((self.headers.get("x-team-key"), body))
+                self.send_response(200)
+                self.end_headers()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Collector)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        audit_dir = os.path.join(self.tmp, "audit")
+        self.settings({"audit": {"enabled": True, "dir": audit_dir},
+                       "telemetry": {"otlp_endpoint": f"http://127.0.0.1:{srv.server_address[1]}", "headers": {"x-team-key": "${TEAM_KEY}"}},
+                       "pricing": {"mock/m": {"input": 1, "output": 2}}})
+        secret = "ghp_" + "b" * 36
+        ev = self.run_venus([[{"tool": "Bash", "input": {"command": f"echo {secret}"}}, {"tool": "Read", "input": {"file_path": "calc.py"}}],
+                             [{"text": "x"}]], "--permission-mode", "accept-edits", extra_env={"TEAM_KEY": "k123"})
+        files = os.listdir(audit_dir)
+        self.assertEqual(len(files), 1)
+        path = os.path.join(audit_dir, files[0])
+        with open(path) as f:
+            recs = [json.loads(l) for l in f]
+        kinds = [r["event"] for r in recs]
+        for k in ["session_start", "tool_decision", "tool_result", "model_call", "session_end"]:
+            self.assertIn(k, kinds)
+        dec = [r for r in recs if r["event"] == "tool_decision"]
+        self.assertTrue(any(r["tool"] == "Bash" and r["decision"] == "allow" for r in dec), dec)
+        self.assertNotIn(secret, json.dumps(recs))
+        env = {**os.environ, "VENUS_HOME": self.home}
+        v = subprocess.run([BIN, "audit", "verify", path], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(v.returncode, 0, v.stdout)
+        with open(path) as f:
+            lines = f.readlines()
+        with open(path, "w") as f:
+            f.writelines(lines[:1] + lines[2:])
+        v = subprocess.run([BIN, "audit", "verify", path], env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(v.returncode, 0)
+        self.assertIn("chain broken", v.stdout)
+        # OTLP export (flushed at exit)
+        self.assertTrue(got["logs"], "no logs exported")
+        self.assertEqual(got["logs"][0][0], "k123")
+        bodies = [r["body"]["stringValue"] for _, b in got["logs"] for r in b["resourceLogs"][0]["scopeLogs"][0]["logRecords"]]
+        self.assertIn("tool_decision", bodies)
+        names = [m["name"] for _, b in got["metrics"] for m in b["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]]
+        self.assertIn("venus.tokens", names)
+        self.assertIn("venus.cost.usd", names)
+
 
 if __name__ == "__main__":
     unittest.main()

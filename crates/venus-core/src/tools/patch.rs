@@ -156,7 +156,7 @@ fn parse_chunks(body: &[String], path: &str) -> Result<Vec<Chunk>, String> {
             // Unified-diff headers carry line numbers (`-12,3 +12,4 @@ fn x`): keep only the
             // trailing text as an anchor.
             let anchor = match rest.trim().strip_prefix('-') {
-                Some(_) => rest.splitn(3, "@@").nth(1).map(|x| x.trim().to_string()),
+                Some(_) => rest.split("@@").nth(1).map(|x| x.trim().to_string()),
                 None => Some(rest.trim().trim_end_matches("@@").trim().to_string()),
             }
             .filter(|a| !a.is_empty());

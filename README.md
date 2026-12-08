@@ -17,6 +17,7 @@ cat error.log | venus -p "explain this crash"         # piped input
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | sh
+# or: brew install nemakir92/tap/venus
 venus                 # first run: pick a provider, paste your key (hidden), choose a model
 venus doctor          # checks providers, sandbox, config
 ```
@@ -28,7 +29,10 @@ curl -fsSL .../install.sh | sh -s -- --version v0.1.0      # pin a version
 curl -fsSL .../install.sh | sh -s -- --dir /opt/bin         # custom location
 curl -fsSL .../install.sh | sh -s -- --uninstall
 VENUS_DOWNLOAD_BASE=https://mirror.corp/venus sh install.sh   # internal mirror (or file:///dir offline)
+curl -fsSL .../install.sh | VENUS_VERIFY_ATTESTATION=1 sh   # also verify build provenance (needs gh)
 ```
+
+Every release is built by GitHub Actions and carries a signed **build-provenance attestation** and a CycloneDX **SBOM**. You can check any downloaded archive with `gh attestation verify venus-*.tar.gz --repo nemakir92/venus-code`; see [Verifying a release](docs/SECURITY.md#verifying-a-release).
 
 Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, run `venus update` (it downloads the new release, verifies its SHA-256 checksum and swaps the binary in place). Interactive sessions tell you once a day when a new version is out; turn that off with `"update_check": false` in `~/.venus/settings.json` or `VENUS_NO_UPDATE_CHECK=1`.
 
@@ -297,6 +301,16 @@ Hooks are deterministic shell commands that receive JSON on stdin. Exit code `2`
 
 Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStop`, `PreCompact`.
 
+## Teams and organisations
+
+Administrators can deploy a **managed policy** (`/etc/venus/managed-settings.json`, or the macOS / Windows equivalent) that users and projects cannot loosen. It can add deny and ask rules, forbid bypass mode, require the sandbox, restrict providers and models, disable features (browser, cloud, MCP and others), allow-list MCP servers, and control updates. Example: [`examples/managed-settings.example.json`](examples/managed-settings.example.json).
+
+* **Audit log**: hash-chained JSON Lines recording every tool decision, tool result and model call. `venus audit verify` detects edits and deletions, and `venus audit tail` shows recent records.
+* **OpenTelemetry**: the same events as OTLP logs, plus token, cost and tool metrics, sent to any collector.
+* `venus policy` shows what is in force.
+
+Full guide: [docs/admin.md](docs/admin.md). The documentation is also published as a website from `docs/` (mdBook).
+
 ## Headless & CI
 
 ```bash
@@ -318,6 +332,10 @@ print(r.result, r.usage)
 ```
 
 `query()` is an async generator of events (`session_start`, `assistant_text`, `tool_start`, `tool_end`, `permission_denied`, `notice`, `compacted`, `usage`, `agent_status`, `team_message`, `task_updated`, `done`, `result`). Every event carries the `agent` it came from.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
 ## Development
 
