@@ -107,6 +107,7 @@
     }
     if (name === "Lsp") return [pick("operation"), pick("file_path"), pick("symbol")].filter(Boolean).join(" ");
     if (name === "Diagnostics") return (i.files || []).join(", ");
+    if (name === "Browser") return i.action === "navigate" ? i.url : i.action + (i.ref ? " [" + i.ref + "]" : "") + (i.key ? " " + i.key : "");
     return pick("file_path") || pick("command") || pick("pattern") || pick("query") || pick("url") || pick("description") || pick("name") || "";
   }
   function summary(name, out, isErr) {
@@ -123,6 +124,10 @@
       return lines[0].replace(/^(Edited|Updated|Created|Applied patch)\s*/, "$1 ").slice(0, 120) + (add || del ? "  (+" + add + " −" + del + ")" : "");
     }
     if (name === "Glob" || name === "Grep" || name === "Symbols") return lines.length + " result" + (lines.length === 1 ? "" : "s");
+    if (name === "Browser") {
+      const t = (out.match(/^title: (.*)$/m) || [])[1];
+      return t ? "“" + t + "”" : lines[0].slice(0, 140);
+    }
     if (!lines.length) return "(no output)";
     return lines[0].slice(0, 140) + (lines.length > 1 ? "  … +" + (lines.length - 1) + " lines" : "");
   }

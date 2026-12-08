@@ -1,6 +1,7 @@
 //! Tool trait, execution context and the built-in tool registry.
 
 pub mod bash;
+pub mod browser;
 pub mod code;
 pub mod fs;
 pub mod meta;
@@ -256,6 +257,7 @@ pub fn builtin_tools() -> Vec<Arc<dyn Tool>> {
         Arc::new(patch::ApplyPatchTool),
         Arc::new(code::SymbolsTool::default()),
         Arc::new(code::LspTool),
+        Arc::new(browser::BrowserTool::default()),
         Arc::new(fs::GlobTool),
         Arc::new(fs::GrepTool),
         Arc::new(bash::BashTool),

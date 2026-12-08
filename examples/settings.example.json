@@ -124,5 +124,10 @@
     }
   ],
   "lsp": true,
-  "stream": true
+  "stream": true,
+  "browser": {
+    "allowed_hosts": [
+      "10.0.0.12"
+    ]
+  }
 }

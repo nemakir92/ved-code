@@ -204,6 +204,17 @@ pub struct Settings {
     pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
     /// How long to wait for a language server's diagnostics after an edit.
     pub lsp_wait_ms: u64,
+    pub browser: BrowserSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct BrowserSettings {
+    /// Chrome / Chromium / Edge binary (default: found automatically).
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Private-network hosts the browser may open (loopback is always allowed).
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 impl Default for Settings {
@@ -291,6 +302,7 @@ impl Default for Settings {
             lsp: true,
             lsp_servers: BTreeMap::new(),
             lsp_wait_ms: 3000,
+            browser: BrowserSettings::default(),
         }
     }
 }
@@ -323,6 +335,7 @@ pub struct SettingsLayer {
     #[serde(default)]
     pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
     pub lsp_wait_ms: Option<u64>,
+    pub browser: Option<BrowserSettings>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -460,8 +473,19 @@ impl Settings {
                         .into(),
                 );
             }
+            if l.browser.is_some() {
+                warnings.push(
+                    "project browser settings are ignored until you trust this project (`venus trust`)".into(),
+                );
+            }
         } else {
             self.lsp_servers.extend(l.lsp_servers);
+            if let Some(b) = l.browser {
+                if b.path.is_some() {
+                    self.browser.path = b.path;
+                }
+                self.browser.allowed_hosts.extend(b.allowed_hosts);
+            }
             for c in l.checks {
                 self.checks.retain(|x| x.name != c.name);
                 self.checks.push(c);

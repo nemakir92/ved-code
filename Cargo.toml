@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/venus-core", "crates/venus-cli"]
 
 [workspace.package]
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 license = "MIT"
 
@@ -38,7 +38,7 @@ rpassword = "7"
 flate2 = "1"
 tar = "0.4"
 semver = "1"
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake", "connect"] }
 
 [profile.release]
 opt-level = 3

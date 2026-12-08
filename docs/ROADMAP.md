@@ -19,8 +19,8 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 | 13 | Git worktree isolation for parallel runs | ✅ | `Task` with `isolation: "worktree"`, `venus -w <name>`; auto-cleanup when nothing changed |
 | 14 | Isolated cloud task delegation | ✅ | `venus cloud run` (Docker/Podman, key-injecting proxy, branch / PR). ⏭ hosted runners |
 | 15 | Model Context Protocol integrations | ✅ | stdio + Streamable HTTP, paginated tool listing, image results. ⏭ OAuth, resources, prompts |
-| 16 | Built-in browser, UI inspection, computer-use verification | 🟡 | Today: Playwright MCP server (`examples/settings.example.json`) + `Read` on screenshots. ⏭ Phase 2 native browser tool |
-| 17 | Multimodal image input, asset generation, document creation | 🟡 | ✅ image input (`--image`, `@img.png`, `Read`). Asset and document generation via skills/MCP today. ⏭ native PDF reading, image-generation provider |
+| 16 | Built-in browser, UI inspection, computer-use verification | ✅ | `Browser` tool over the DevTools protocol: navigate, text snapshot with element refs, click/type/press/scroll, screenshots the model sees, console + failed requests, request filtering. ⏭ desktop computer use |
+| 17 | Multimodal image input, asset generation, document creation | 🟡 | ✅ image input (`--image`, `@img.png`, `Read`, clipboard paste in the terminal and VS Code, browser screenshots). Asset and document generation via skills/MCP today. ⏭ native PDF reading, image-generation provider |
 | 18 | Voice-driven coding and steering | ⏭ Phase 2 | See design below |
 | 19 | Scheduled background automations and monitoring loops | ✅ | `venus daemon` (cron/interval jobs, logs, Slack/desktop/command notifications, service install), `venus loop`, CI `schedule:` examples |
 | 20 | Headless CI/CD integration | ✅ | `-p`, JSON / stream-JSON output, exit codes; GitHub Actions and GitLab CI examples |
@@ -47,6 +47,7 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * VS Code extension (`editors/vscode`): chat panel, streaming, diff approvals, plan review, ask-about-selection, status bar cost.
 * `venus daemon`: interval/cron jobs, run logs, webhook/desktop/command notifications, systemd/launchd install.
 * `venus cloud run`: disposable Docker/Podman containers, key-injecting proxy (keys never in the container), result as a branch or PR.
+* Browser tool (v0.6.2): headless Chrome over CDP with request filtering; clipboard image paste in the terminal (Ctrl+V / Alt+V, `/image`).
 
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). Next: extended thinking / reasoning-effort controls.

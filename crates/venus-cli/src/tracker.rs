@@ -223,6 +223,16 @@ pub fn short_input(name: &str, input: &serde_json::Value) -> String {
             pick("symbol").map(|s| format!(" {s}")).unwrap_or_default()
         )),
         "Symbols" => pick("query").or(pick("path")),
+        "Browser" => Some(match pick("action").as_deref() {
+            Some("navigate") => format!("navigate {}", pick("url").unwrap_or_default()),
+            Some(a @ ("click" | "type")) => format!(
+                "{a} [{}]",
+                input.get("ref").map(|r| r.to_string()).unwrap_or_default()
+            ),
+            Some("press") => format!("press {}", pick("key").unwrap_or_default()),
+            Some(a) => a.to_string(),
+            None => "snapshot".into(),
+        }),
         "ApplyPatch" => {
             let p = pick("patch").unwrap_or_default();
             let files: Vec<&str> = p

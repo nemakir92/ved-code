@@ -1,6 +1,7 @@
 //! `venus` — the Venus Code command-line interface.
 
 mod banner;
+mod clipboard;
 mod cloud;
 mod daemon;
 mod eval;
@@ -104,6 +105,14 @@ struct Cli {
     no_trust_prompt: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand, Debug)]
+enum BrowserCmd {
+    /// Show which browser the Browser tool will use
+    Check,
+    /// Download Chromium with Playwright (needs Node.js or Python)
+    Install,
 }
 
 #[derive(Subcommand, Debug)]
@@ -268,6 +277,11 @@ enum Cmd {
     Cloud {
         #[command(subcommand)]
         cmd: CloudCmd,
+    },
+    /// Check for, or install, the headless browser used by the Browser tool
+    Browser {
+        #[command(subcommand)]
+        cmd: BrowserCmd,
     },
     /// Scheduled background jobs with notifications
     Daemon {
@@ -449,6 +463,12 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
         sandbox::detect(),
         s.sandbox.mode,
         s.sandbox.network
+    );
+    println!(
+        "browser:        {}",
+        venus_core::tools::browser::find_browser(s.browser.path.as_deref())
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "none (venus browser install)".into())
     );
     match sandbox::self_test(cwd, &s.sandbox) {
         Ok(_) => println!("sandbox test:   ✓ commands run inside the sandbox"),
@@ -664,6 +684,44 @@ async fn real_main(cli: Cli) -> Result<i32> {
             } else {
                 serve::run_ws(*port, allow_origin.clone()).await
             };
+        }
+        Some(Cmd::Browser { cmd }) => {
+            let settings = config::load(&find_project_root(&cwd), false)?.settings;
+            let found = venus_core::tools::browser::find_browser(settings.browser.path.as_deref());
+            match cmd {
+                BrowserCmd::Check => {
+                    match &found {
+                        Some(p) => println!("Browser tool will use: {}", p.display()),
+                        None => println!("No browser found. Run `venus browser install`, install Chrome/Chromium, or set browser.path in settings."),
+                    }
+                    return Ok(if found.is_some() { 0 } else { 1 });
+                }
+                BrowserCmd::Install => {
+                    if let Some(p) = &found {
+                        println!("Already available: {}", p.display());
+                        return Ok(0);
+                    }
+                    let tries: [(&str, &[&str]); 2] = [
+                        ("npx", &["-y", "playwright", "install", "chromium"]),
+                        ("python3", &["-m", "playwright", "install", "chromium"]),
+                    ];
+                    for (bin, args) in tries {
+                        eprintln!("trying: {bin} {}", args.join(" "));
+                        if std::process::Command::new(bin)
+                            .args(args)
+                            .status()
+                            .map(|s| s.success())
+                            .unwrap_or(false)
+                        {
+                            if let Some(p) = venus_core::tools::browser::find_browser(None) {
+                                println!("Installed: {}", p.display());
+                                return Ok(0);
+                            }
+                        }
+                    }
+                    anyhow::bail!("could not install Chromium automatically. Install Node.js (then rerun) or Chrome/Chromium with your package manager. On Debian/Ubuntu Chromium also needs its system libraries: `npx playwright install-deps chromium`.");
+                }
+            }
         }
         Some(Cmd::Cloud { cmd }) => {
             return match cmd {

@@ -785,6 +785,50 @@ class E2E(unittest.TestCase):
         leftover = subprocess.run(["docker", "ps", "-a", "--filter", "name=venus-cloud-", "-q"], capture_output=True, text=True).stdout.strip()
         self.assertEqual(leftover, "")
 
+    # ---- v0.6.2: Browser tool (needs Chrome/Chromium) ------------------------------------------
+    @unittest.skipUnless(any(shutil.which(b) for b in ["google-chrome", "chromium", "chromium-browser", "microsoft-edge"]),
+                         "no Chrome/Chromium installed")
+    def test_browser_tool_against_local_site(self):
+        site = os.path.join(self.tmp, "site")
+        os.makedirs(site)
+        with open(os.path.join(site, "index.html"), "w") as f:
+            f.write("<!doctype html><title>Todo demo</title><h1>Todos</h1><form id=f><input id=t placeholder='New todo'>"
+                    "<button>Add</button></form><ul id=l></ul><img src='http://169.254.169.254/x.png' alt=meta>"
+                    "<script>f.onsubmit=e=>{e.preventDefault();const li=document.createElement('li');li.textContent=t.value;l.appendChild(li)};"
+                    "console.error('boom');fetch('/api/missing')</script>")
+
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def __init__(s, *a, **k):
+                super().__init__(*a, directory=site, **k)
+
+            def log_message(s, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        url = f"http://localhost:{srv.server_address[1]}/"
+        ev = self.run_venus([
+            [{"tool": "Browser", "input": {"action": "navigate", "url": url}}],
+            [{"tool": "Browser", "input": {"action": "type", "ref": 1, "text": "Write docs", "submit": True}}],
+            [{"tool": "Browser", "input": {"action": "console"}}],
+            [{"tool": "Browser", "input": {"action": "screenshot"}}],
+            [{"tool": "Browser", "input": {"action": "navigate", "url": "http://169.254.169.254/"}}],
+            [{"text": "done"}]], "--permission-mode", "bypass")
+        outs = [e for e in self.ends(ev, "Browser")]
+        self.assertIn('[1] input[text] "New todo"', outs[0]["output"])
+        self.assertIn("<untrusted_web_content", outs[0]["output"])
+        self.assertIn("169.254.169.254", outs[0]["output"])  # reported as blocked
+        self.assertIn('text "Write docs"', outs[1]["output"])
+        self.assertIn("boom", outs[2]["output"])
+        self.assertIn("/api/missing", outs[2]["output"])
+        self.assertIn("Screenshot", outs[3]["output"])
+        self.assertTrue(outs[4]["is_error"])
+        self.assertIn("link-local", outs[4]["output"])
+
+    def test_browser_asks_per_domain_in_default_mode(self):
+        ev = self.run_venus([[{"tool": "Browser", "input": {"action": "navigate", "url": "http://localhost:9/"}}], [{"text": "x"}]])
+        self.assertTrue(any("Browser" in d or "approval" in d or "denied" in d.lower() or "non-interactively" in d for d in self.denials(ev)), self.denials(ev))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,6 +63,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "summarise older history to free context",
     ),
     ("copy", "", "copy the last response to the clipboard"),
+    (
+        "image",
+        "[message]",
+        "send the image on your clipboard (also ctrl+v / alt+v)",
+    ),
     ("clear", "", "start a fresh conversation"),
     (
         "review",
@@ -110,6 +115,7 @@ Shortcuts
   ctrl+c           clear input · interrupt · press twice to quit      ctrl+d  quit
   ↑ / ↓            input history              pgup / pgdn / wheel   scroll
   ctrl+o           expand / collapse tool output                     ctrl+l  redraw
+  ctrl+v / alt+v   attach the image on the clipboard (or /image)
   tab              complete a /command        shift+drag            select text
 Prefixes:  /command   # remember a fact   @file include a file or image";
 
@@ -542,6 +548,18 @@ impl Session {
                 Err(_) => ui.print(&busy),
             },
             "cost" => ui.print(&self.tracker.report()),
+            "image" => match crate::clipboard::image() {
+                Ok(p) => {
+                    let text = if args.is_empty() { "Here is a screenshot." } else { args };
+                    let line = format!("{text} @{}", p.display());
+                    ui.print(&format!("{DIM}📎 attached {}{RESET}", p.display()));
+                    let focus = ui.focus();
+                    if let Err(e) = self.team.send(USER, &focus, self.prepare_input(&line), false) {
+                        ui.print(&format!("{RED}{e}{RESET}"));
+                    }
+                }
+                Err(e) => ui.print(&format!("{YELLOW}{e}{RESET}")),
+            },
             "copy" => match self.last_reply().await {
                 Some(t) => {
                     copy_to_clipboard(&t);

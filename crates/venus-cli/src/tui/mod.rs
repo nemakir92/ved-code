@@ -540,6 +540,7 @@ impl App {
             (KeyCode::Right, ..) | (KeyCode::Char('f'), true, _) => self.input.right(),
             (KeyCode::Home, ..) | (KeyCode::Char('a'), true, _) => self.input.home(),
             (KeyCode::End, ..) | (KeyCode::Char('e'), true, _) => self.input.end(),
+            (KeyCode::Char('v'), true, _) | (KeyCode::Char('v'), false, true) => self.paste_image(),
             (KeyCode::Char('k'), true, _) => self.input.kill_to_end(),
             (KeyCode::Char('u'), true, _) => self.input.kill_to_start(),
             (KeyCode::Up, ..) => {
@@ -565,6 +566,23 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Ctrl+V / Alt+V: attach the clipboard image, if there is one. (Terminals paste text
+    /// themselves, as bracketed paste, so this only matters when the clipboard holds an image.)
+    fn paste_image(&mut self) {
+        match crate::clipboard::image() {
+            Ok(p) => {
+                let pre = if self.input.is_empty() || self.input.text().ends_with(' ') {
+                    ""
+                } else {
+                    " "
+                };
+                self.input.insert_str(&format!("{pre}@{} ", p.display()));
+                self.flash("📎 image attached");
+            }
+            Err(e) => self.flash(format!("{e}")),
         }
     }
 
