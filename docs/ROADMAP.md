@@ -57,8 +57,15 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * **Docs and community**: mdBook site published to GitHub Pages, admin and configuration guides, SECURITY/CONTRIBUTING/CODE_OF_CONDUCT, issue and PR templates, CHANGELOG.
 * Deferred: a native Windows sandbox (AppContainer / Job Objects); Windows remains supported through WSL2. Other package managers (Scoop, winget, apt) are not planned yet.
 
+## v0.8: reasoning controls ✅
+* One `effort` setting (`none` … `max`) mapped to Claude adaptive thinking + `output_config.effort`, manual `budget_tokens` for older Claude models, OpenAI `reasoning_effort` and OpenRouter `reasoning`.
+* `--effort` / `--thinking`, `/effort`, `/think on|off|show|hide`, the **ultrathink** keyword, `reasoning` in settings, `session/setReasoning` in `venus serve`, and an effort picker in VS Code.
+* Thinking streams live in the terminal and VS Code, collapses to "Thought for Ns", and expands with ctrl+o or a click.
+* Claude thinking blocks (with signatures, and redacted blocks) are kept and sent back, so reasoning carries across tool calls; earlier versions dropped them.
+* Reasoning text from OpenAI-compatible servers (`reasoning_content` / `reasoning`), optional pass-back with `send_reasoning`, and reasoning-token counts in `/cost`, usage events and the audit log.
+
 ## Phase 2: richer local agent
-* ~~Streaming responses~~ (shipped in v0.5). Next: extended thinking / reasoning-effort controls.
+* ~~Streaming responses~~ (shipped in v0.5). ~~Extended thinking / reasoning-effort controls~~ (shipped in v0.8).
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.
 * **Voice:** push-to-talk in the REPL. Audio is captured with `cpal` and transcribed by local whisper.cpp (private by default) or a provider STT endpoint. Voice commands go into the same steering queue, and replies can be spoken through TTS.
 * **Native browser tool:** a headless Chromium driven over CDP (`chromiumoxide`) with `navigate`, `click`, `type`, `screenshot`, DOM snapshot and console/network logs, so the agent can check UI changes against a local dev server. It sits under a separate `Browser` permission kind with a domain allow-list.

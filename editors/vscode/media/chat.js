@@ -5,7 +5,7 @@
   const vscode = acquireVsCodeApi();
   const $ = (id) => document.getElementById(id);
   const log = $("log"), input = $("input"), send = $("send"), popup = $("popup");
-  const modeBtn = $("mode"), modelBtn = $("model"), ctxBox = $("ctx"), ctxBtn = $("ctxToggle");
+  const modeBtn = $("mode"), modelBtn = $("model"), effortBtn = $("effort"), ctxBox = $("ctx"), ctxBtn = $("ctxToggle");
   const thinking = $("thinking"), verbEl = $("verb"), elapsedEl = $("elapsed"), stats = $("stats");
 
   const MODES = [
@@ -17,6 +17,7 @@
 
   let mode = "default", running = false, runStart = 0, tokens = 0, verbTimer = null;
   const streaming = {};   // agent -> {el, text}
+  const thoughts = {};    // agent -> {el, text, start} while the model is thinking
   const tools = {};       // tool id -> {el, name}
   const cards = {};       // requestId -> card element
   let popupState = null;  // {kind, items, sel, start}
@@ -132,10 +133,52 @@
     return lines[0].slice(0, 140) + (lines.length > 1 ? "  … +" + (lines.length - 1) + " lines" : "");
   }
 
+  // ───────── thinking ─────────
+  // A thought streams in live (latest lines visible), then collapses to "Thought for Ns";
+  // clicking the header shows all of it.
+  function thoughtEl(agent, text, live) {
+    const d = el("div", "thought" + (live ? " live" : ""),
+      '<div class="head">' + who(agent) + '<span class="label">' + (live ? "Thinking…" : "Thought") + '</span><span class="chev">›</span></div><div class="body"></div>');
+    d.querySelector(".body").textContent = text;
+    d.querySelector(".head").addEventListener("click", () => d.classList.toggle("open"));
+    return d;
+  }
+  function endThought(agent, finalText) {
+    const t = thoughts[agent];
+    if (!t) return false;
+    delete thoughts[agent];
+    if (finalText != null) { t.text = finalText; t.el.querySelector(".body").textContent = finalText; }
+    t.el.classList.remove("live");
+    const secs = Math.round((Date.now() - t.start) / 1000);
+    t.el.querySelector(".label").textContent = secs >= 1 ? "Thought for " + secs + "s" : "Thought";
+    if (!t.text.trim()) t.el.remove();
+    return true;
+  }
+
   // ───────── agent events ─────────
   function onEvent(e) {
     switch (e.type) {
+      case "thinking_delta": {
+        let t = thoughts[e.agent];
+        if (!t) t = thoughts[e.agent] = { el: add(thoughtEl(e.agent, "", true)), text: "", start: Date.now() };
+        t.text += e.text;
+        const body = t.el.querySelector(".body");
+        const stick = nearBottom();
+        body.textContent = t.text;
+        body.scrollTop = body.scrollHeight;
+        if (stick) log.scrollTop = log.scrollHeight;
+        break;
+      }
+      case "thinking": {
+        // Final text: completes the streamed block, or adds one when nothing streamed.
+        if (endThought(e.agent, e.text)) break;
+        const done = thoughtEl(e.agent, e.text, false);
+        const s = streaming[e.agent];
+        if (s && s.el.parentNode) s.el.parentNode.insertBefore(done, s.el); else add(done);
+        break;
+      }
       case "text_delta": {
+        if (thoughts[e.agent]) endThought(e.agent);
         let s = streaming[e.agent];
         if (!s) {
           s = streaming[e.agent] = { el: add(el("div", "turn assistant streaming", who(e.agent) + '<div class="md"></div>')), text: "" };
@@ -146,7 +189,11 @@
         if (stick) log.scrollTop = log.scrollHeight;
         break;
       }
-      case "stream_reset": { const s = streaming[e.agent]; if (s) { s.text = ""; s.el.querySelector(".md").innerHTML = ""; } break; }
+      case "stream_reset": {
+        const s = streaming[e.agent]; if (s) { s.text = ""; s.el.querySelector(".md").innerHTML = ""; }
+        const t = thoughts[e.agent]; if (t) { t.text = ""; t.el.querySelector(".body").textContent = ""; }
+        break;
+      }
       case "assistant_text": {
         const s = streaming[e.agent];
         delete streaming[e.agent];
@@ -155,6 +202,7 @@
         break;
       }
       case "tool_start": {
+        endThought(e.agent);
         const s = streaming[e.agent];
         if (s) { s.el.classList.remove("streaming"); delete streaming[e.agent]; }
         if (e.name === "TodoWrite") {
@@ -441,6 +489,7 @@
   send.addEventListener("click", () => (running && !input.value.trim() ? vscode.postMessage({ type: "interrupt" }) : submit()));
   modeBtn.addEventListener("click", cycleMode);
   modelBtn.addEventListener("click", () => vscode.postMessage({ type: "pickModel" }));
+  effortBtn.addEventListener("click", () => vscode.postMessage({ type: "pickEffort" }));
   $("at").addEventListener("click", () => {
     const pos = input.selectionStart, v = input.value;
     const pre = pos > 0 && !/\s$/.test(v.slice(0, pos)) ? " @" : "@";
@@ -465,6 +514,7 @@
           const t = b.text.replace(/\n*<ide_context>[\s\S]*<\/ide_context>\s*$/, "");
           if (t.trim() && !t.startsWith("<")) add(el("div", "turn user", esc(t)));
         } else if (b.type === "text") onEvent({ type: "assistant_text", agent: "main", text: b.text });
+        else if (b.type === "thinking" && b.text && b.text.trim()) add(thoughtEl("main", b.text, false));
         else if (b.type === "tool_use") onEvent({ type: "tool_start", agent: "main", id: b.id, name: b.name, input: b.input });
         else if (b.type === "tool_result") onEvent({ type: "tool_end", id: b.toolUseId, name: (tools[b.toolUseId] || {}).name, output: b.content, is_error: b.isError });
       }
@@ -488,6 +538,7 @@
       case "clear":
         log.innerHTML = "";
         for (const k of Object.keys(streaming)) delete streaming[k];
+        for (const k of Object.keys(thoughts)) delete thoughts[k];
         setRunning(false);
         break;
       case "history": replay(m.messages); break;
@@ -499,6 +550,7 @@
         break;
       case "mode": setMode(m.mode, false); break;
       case "model": modelBtn.textContent = m.model; break;
+      case "reasoning": setEffortLabel(m.reasoning); break;
       case "signin": signin(m.provider, m.message); stats.textContent = ""; break;
       case "signinError": { const x = document.querySelector("#smsg"); if (x) x.textContent = m.text; break; }
       case "signedIn": { const s = document.querySelector(".card.signin"); if (s) s.remove(); break; }
@@ -542,8 +594,19 @@
     }
   });
 
+  function setEffortLabel(r) {
+    if (!r) return;
+    const off = r.thinking === "off" || r.effort === "none";
+    effortBtn.textContent = off ? "◌ no thinking" : r.effort ? "✻ " + r.effort : "✻ auto";
+    effortBtn.title = "Reasoning: " + (r.label || "") + (r.show === false ? " (thinking hidden)" : "") + " — click to change. Say \"ultrathink\" in a prompt for max effort on that request.";
+    effortBtn.classList.toggle("on", !!r.effort && !off);
+  }
+
+  window.onAgentEvent = onEvent; // for tests
+
   setMode("default", false);
   modelBtn.textContent = "model";
+  effortBtn.textContent = "✻ auto";
   autosize();
   vscode.postMessage({ type: "ready" });
   input.focus();

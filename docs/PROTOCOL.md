@@ -22,7 +22,8 @@ answers with the matching `…/respond` request.
 | `session/send` | `{sessionId, text, agent?}` | `{accepted}`. `text` is anything you could type: a message, `/command`, `# memory note`, `@file` mentions. With `agent`, it goes to that teammate. |
 | `session/interrupt` | `{sessionId, agent?}` | `{interrupted}` |
 | `session/setMode` | `{sessionId, mode}` | `default`, `accept-edits`, `plan` or `bypass` |
-| `session/status` | `{sessionId}` | `{costUsd, costIsLowerBound, usage, contextFraction, permissionMode, focus, agents[], cwd}` |
+| `session/setReasoning` | `{sessionId, effort?, thinking?, show?}` | `effort`: `none`…`max` or `default`; `thinking`: `auto`, `on` or `off`; `show`: whether thinking text is returned. Returns `{effort, thinking, show, label}`. Fails while the agent is busy. |
+| `session/status` | `{sessionId}` | `{costUsd, costIsLowerBound, usage, contextFraction, permissionMode, reasoning, focus, agents[], cwd}` |
 | `session/history` | `{sessionId}` | `{messages: [{role, content: [text / tool_use / tool_result / image]}]}` |
 | `session/close` | `{sessionId}` | `{closed, worktree}` |
 | `approval/respond` | `{requestId, decision: "once" \| "always" \| "deny", feedback?}` | `{ok}` |
@@ -38,7 +39,7 @@ allow rules, checks) is being ignored. Show the user, and re-create the session 
 
 | Method | Params |
 |---|---|
-| `session/event` | `{sessionId, event}`: every agent event, as in `--output-format stream-json`. Types include `text_delta`, `stream_reset`, `assistant_text`, `tool_start`, `tool_end`, `permission_denied`, `usage`, `team_message`, `agent_status`, `task_updated`, `compacted`, `notice` and `done`. |
+| `session/event` | `{sessionId, event}`: every agent event, as in `--output-format stream-json`. Types include `text_delta`, `stream_reset`, `thinking_delta`, `thinking`, `assistant_text`, `tool_start`, `tool_end`, `permission_denied`, `usage`, `team_message`, `agent_status`, `task_updated`, `compacted`, `notice` and `done`. |
 | `session/output` | `{sessionId, text, ansi}`: output of slash commands. `text` is plain; `ansi` keeps the colours. |
 | `session/focus` | `{sessionId, agent}`: `/agent` switched who the user is talking to |
 | `approval/request` | `{sessionId, requestId, agent, tool, summary, reason, rule, preview}`. `preview` is a unified diff for edits, when there is one. |

@@ -31,12 +31,26 @@ fn data_url(i: &ImageData) -> Value {
     json!({"type":"image_url","image_url":{"url":format!("data:{};base64,{}", i.media_type, i.data)}})
 }
 
-pub fn to_wire(system: &str, messages: &[Message]) -> Vec<Value> {
+/// `send_reasoning`: echo the model's own earlier reasoning back as `reasoning_content` on
+/// assistant messages that called tools (needed by some reasoning servers, see ProviderConfig).
+pub fn to_wire(system: &str, messages: &[Message], send_reasoning: bool) -> Vec<Value> {
     let mut out = vec![json!({"role":"system","content":system})];
     for m in messages {
         match m.role {
             Role::Assistant => {
                 let text = m.text();
+                let reasoning: String = m
+                    .content
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::Thinking {
+                            text,
+                            signature: None,
+                            redacted: None,
+                        } => Some(text.as_str()),
+                        _ => None,
+                    })
+                    .collect();
                 let calls: Vec<Value> = m
                     .content
                     .iter()
@@ -51,6 +65,9 @@ pub fn to_wire(system: &str, messages: &[Message]) -> Vec<Value> {
                 let mut msg = json!({"role":"assistant","content": if text.is_empty() { Value::Null } else { Value::String(text) }});
                 if !calls.is_empty() {
                     msg["tool_calls"] = Value::Array(calls);
+                    if send_reasoning && !reasoning.is_empty() {
+                        msg["reasoning_content"] = json!(reasoning);
+                    }
                 }
                 out.push(msg);
             }
@@ -79,7 +96,7 @@ pub fn to_wire(system: &str, messages: &[Message]) -> Vec<Value> {
                             parts.push(json!({"type":"text","text":text}))
                         }
                         ContentBlock::Image { image } => parts.push(data_url(image)),
-                        ContentBlock::ToolUse { .. } => {}
+                        ContentBlock::ToolUse { .. } | ContentBlock::Thinking { .. } => {}
                     }
                 }
                 if !deferred_images.is_empty() {
@@ -117,8 +134,7 @@ impl OpenAiProvider {
             .max_tokens_field
             .clone()
             .unwrap_or_else(|| "max_tokens".into());
-        let mut body =
-            json!({ "model": req.model, "messages": to_wire(&req.system, &req.messages) });
+        let mut body = json!({ "model": req.model, "messages": to_wire(&req.system, &req.messages, self.cfg.send_reasoning) });
         body[field] = json!(req.max_tokens);
         if !tools.is_empty() {
             body["tools"] = Value::Array(tools);
@@ -130,7 +146,18 @@ impl OpenAiProvider {
                 body["prompt_cache_key"] = json!(k);
             }
         }
+        if let Some(r) = &req.reasoning {
+            crate::reasoning::apply_openai(&mut body, r, self.is_openrouter());
+        }
         body
+    }
+
+    fn is_openrouter(&self) -> bool {
+        self.cfg
+            .base_url
+            .as_deref()
+            .map(|u| u.contains("openrouter.ai"))
+            .unwrap_or(false)
     }
 
     fn is_openai(&self) -> bool {
@@ -171,6 +198,10 @@ impl OpenAiProvider {
         if !sse::is_event_stream(&resp) {
             let v: Value = resp.json().await?;
             let r = parse_response(&v)?;
+            let th = r.thinking();
+            if !th.is_empty() {
+                on(StreamDelta::Thinking(th));
+            }
             let t = r.text();
             if !t.is_empty() {
                 on(StreamDelta::Text(t));
@@ -190,8 +221,8 @@ impl OpenAiProvider {
             }
             let v: Value = serde_json::from_str(&f.data)
                 .map_err(|e| anyhow!("bad stream data ({e}): {}", super::truncate(&f.data, 200)))?;
-            if let Some(t) = acc.apply(&v)? {
-                on(StreamDelta::Text(t));
+            if let Some(d) = acc.apply(&v)? {
+                on(d);
             }
         }
         if !done && acc.finish.is_null() {
@@ -207,13 +238,14 @@ impl OpenAiProvider {
 #[derive(Default)]
 pub struct StreamAcc {
     text: String,
+    reasoning: String,
     calls: Vec<Value>,
     finish: Value,
     usage: Value,
 }
 
 impl StreamAcc {
-    pub fn apply(&mut self, v: &Value) -> Result<Option<String>> {
+    pub fn apply(&mut self, v: &Value) -> Result<Option<StreamDelta>> {
         if let Some(err) = v.get("error") {
             return Err(anyhow!(
                 "model API error: {}",
@@ -254,10 +286,18 @@ impl StreamAcc {
                 }
             }
         }
+        // Reasoning text: `reasoning_content` (DeepSeek, vLLM, LM Studio) or `reasoning`
+        // (OpenRouter, Ollama, Groq).
+        if let Some(r) = reasoning_field(d) {
+            if !r.is_empty() {
+                self.reasoning.push_str(r);
+                return Ok(Some(StreamDelta::Thinking(r.to_string())));
+            }
+        }
         match d["content"].as_str() {
             Some(t) if !t.is_empty() => {
                 self.text.push_str(t);
-                Ok(Some(t.to_string()))
+                Ok(Some(StreamDelta::Text(t.to_string())))
             }
             _ => Ok(None),
         }
@@ -265,6 +305,9 @@ impl StreamAcc {
 
     pub fn into_value(self) -> Value {
         let mut msg = json!({"role":"assistant","content": self.text});
+        if !self.reasoning.is_empty() {
+            msg["reasoning_content"] = json!(self.reasoning);
+        }
         if !self.calls.is_empty() {
             msg["tool_calls"] = Value::Array(self.calls);
         }
@@ -316,12 +359,27 @@ impl Provider for OpenAiProvider {
     }
 }
 
+fn reasoning_field(v: &Value) -> Option<&str> {
+    v["reasoning_content"]
+        .as_str()
+        .or_else(|| v["reasoning"].as_str())
+}
+
 pub fn parse_response(v: &Value) -> Result<ModelResponse> {
     let choice = v["choices"]
         .get(0)
         .ok_or_else(|| anyhow!("unexpected OpenAI response: {v}"))?;
     let msg = &choice["message"];
     let mut content = vec![];
+    if let Some(r) = reasoning_field(msg) {
+        if !r.trim().is_empty() {
+            content.push(ContentBlock::Thinking {
+                text: r.to_string(),
+                signature: None,
+                redacted: None,
+            });
+        }
+    }
     if let Some(t) = msg["content"].as_str() {
         if !t.is_empty() {
             content.push(ContentBlock::Text { text: t.into() });
@@ -359,6 +417,9 @@ pub fn parse_response(v: &Value) -> Result<ModelResponse> {
             .as_u64()
             .unwrap_or(0),
         cache_write_tokens: 0,
+        reasoning_tokens: v["usage"]["completion_tokens_details"]["reasoning_tokens"]
+            .as_u64()
+            .unwrap_or(0),
     };
     Ok(ModelResponse {
         content,
@@ -384,7 +445,7 @@ mod tests {
         let mut acc = StreamAcc::default();
         let mut shown = String::new();
         for c in &chunks {
-            if let Some(t) = acc.apply(c).unwrap() {
+            if let Some(StreamDelta::Text(t)) = acc.apply(c).unwrap() {
                 shown += &t;
             }
         }
@@ -396,5 +457,53 @@ mod tests {
         );
         assert_eq!(r.usage.cache_read_tokens, 40);
         assert_eq!(r.usage.output_tokens, 7);
+    }
+
+    #[test]
+    fn reasoning_text_usage_and_passback() {
+        let chunks = [
+            json!({"choices":[{"delta":{"reasoning_content":"First, "}}]}),
+            json!({"choices":[{"delta":{"reasoning":"look."}}]}),
+            json!({"choices":[{"delta":{"content":"Done"}}]}),
+            json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":9,"completion_tokens_details":{"reasoning_tokens":6}}}),
+        ];
+        let mut acc = StreamAcc::default();
+        let mut thought = String::new();
+        for c in &chunks {
+            if let Some(StreamDelta::Thinking(t)) = acc.apply(c).unwrap() {
+                thought += &t;
+            }
+        }
+        assert_eq!(thought, "First, look.");
+        let r = parse_response(&acc.into_value()).unwrap();
+        assert_eq!(r.thinking(), "First, look.");
+        assert_eq!(r.text(), "Done");
+        assert_eq!(r.usage.reasoning_tokens, 6);
+
+        let msgs = vec![Message {
+            role: Role::Assistant,
+            content: vec![
+                ContentBlock::Thinking {
+                    text: "plan".into(),
+                    signature: None,
+                    redacted: None,
+                },
+                ContentBlock::Thinking {
+                    text: "claude-only".into(),
+                    signature: Some("S".into()),
+                    redacted: None,
+                },
+                ContentBlock::ToolUse {
+                    id: "c".into(),
+                    name: "Read".into(),
+                    input: json!({}),
+                },
+            ],
+        }];
+        assert!(to_wire("s", &msgs, false)[1]
+            .get("reasoning_content")
+            .is_none());
+        assert_eq!(to_wire("s", &msgs, true)[1]["reasoning_content"], "plan");
     }
 }

@@ -423,6 +423,35 @@ impl Conn {
                 live.launched.session.ctx.perms.set_mode(mode);
                 Ok(json!({"permissionMode": m}))
             }
+            "session/setReasoning" => {
+                // { effort?: level | "default", thinking?: "auto"|"on"|"off", show?: bool }
+                let live = self.live(&p).await?;
+                let s = &live.launched.session;
+                let mut a = s
+                    .agent
+                    .try_lock()
+                    .map_err(|_| anyhow!("the agent is busy; change reasoning when it is idle"))?;
+                let mut r = a.reasoning.clone();
+                if let Some(e) = p.get("effort").filter(|v| !v.is_null()) {
+                    let e = e
+                        .as_str()
+                        .ok_or_else(|| anyhow!("effort must be a string"))?;
+                    r.effort = if matches!(e, "default" | "auto" | "") {
+                        None
+                    } else {
+                        Some(e.parse().map_err(|x: String| anyhow!(x))?)
+                    };
+                }
+                if let Some(t) = p.get("thinking").and_then(|v| v.as_str()) {
+                    r.thinking = t.parse().map_err(|x: String| anyhow!(x))?;
+                }
+                if let Some(v) = p.get("show").and_then(|v| v.as_bool()) {
+                    r.show = v;
+                }
+                a.reasoning = r.clone();
+                *s.reasoning.lock().unwrap() = r.clone();
+                Ok(reasoning_json(&r))
+            }
             "session/status" => {
                 let live = self.live(&p).await?;
                 let s = &live.launched.session;
@@ -438,6 +467,7 @@ impl Conn {
                     "usage": tr.total_usage(),
                     "contextFraction": tr.context_fraction(&live.ui.focus(), live.launched.context_window),
                     "permissionMode": format!("{:?}", s.mode()),
+                    "reasoning": reasoning_json(&s.reasoning.lock().unwrap()),
                     "focus": live.ui.focus(),
                     "agents": threads,
                     "cwd": live.cwd,
@@ -458,6 +488,7 @@ impl Conn {
                                 venus_core::types::ContentBlock::ToolUse { id, name, input } => json!({"type": "tool_use", "id": id, "name": name, "input": input}),
                                 venus_core::types::ContentBlock::ToolResult { tool_use_id, content, is_error, .. } => json!({"type": "tool_result", "toolUseId": tool_use_id, "content": crate::serve::clip(content, 4000), "isError": is_error}),
                                 venus_core::types::ContentBlock::Image { .. } => json!({"type": "image"}),
+                                venus_core::types::ContentBlock::Thinking { text, .. } => json!({"type": "thinking", "text": text}),
                             })
                             .collect();
                         json!({"role": format!("{:?}", m.role).to_lowercase(), "content": blocks})
@@ -737,6 +768,15 @@ pub async fn run_ws(port: u16, allow_origins: Vec<String>) -> Result<i32> {
             writer.abort();
         });
     }
+}
+
+fn reasoning_json(r: &venus_core::reasoning::ReasoningSettings) -> Value {
+    json!({
+        "effort": r.effort.map(|e| e.as_str()),
+        "thinking": r.thinking.to_string(),
+        "show": r.show,
+        "label": r.label(),
+    })
 }
 
 #[cfg(test)]

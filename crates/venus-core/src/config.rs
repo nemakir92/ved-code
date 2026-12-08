@@ -37,6 +37,11 @@ pub struct ProviderConfig {
     pub max_tokens_field: Option<String>,
     #[serde(default)]
     pub extra_headers: BTreeMap<String, String>,
+    /// OpenAI-compatible servers only: send the model's earlier reasoning (`reasoning_content`)
+    /// back with its tool calls. Some reasoning models (e.g. DeepSeek in thinking mode) need it;
+    /// strict servers reject the extra field, so it is off by default.
+    #[serde(default)]
+    pub send_reasoning: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -205,6 +210,8 @@ pub struct Settings {
     /// How long to wait for a language server's diagnostics after an edit.
     pub lsp_wait_ms: u64,
     pub browser: BrowserSettings,
+    /// Thinking / reasoning effort (see `reasoning.rs`).
+    pub reasoning: crate::reasoning::ReasoningSettings,
     /// Local audit trail of permission decisions and tool calls.
     pub audit: crate::managed::AuditSettings,
     /// OpenTelemetry (OTLP/HTTP) export of the same records plus usage metrics.
@@ -233,6 +240,7 @@ impl Default for Settings {
             api_key_env: key.map(String::from),
             max_tokens_field: field.map(String::from),
             extra_headers: BTreeMap::new(),
+            send_reasoning: false,
         };
         providers.insert(
             "anthropic".into(),
@@ -310,6 +318,7 @@ impl Default for Settings {
             lsp_servers: BTreeMap::new(),
             lsp_wait_ms: 3000,
             browser: BrowserSettings::default(),
+            reasoning: Default::default(),
             audit: Default::default(),
             telemetry: Default::default(),
             managed: None,
@@ -346,6 +355,7 @@ pub struct SettingsLayer {
     pub lsp_servers: BTreeMap<String, crate::lsp::LspServerConfig>,
     pub lsp_wait_ms: Option<u64>,
     pub browser: Option<BrowserSettings>,
+    pub reasoning: Option<crate::reasoning::ReasoningLayer>,
     pub audit: Option<crate::managed::AuditSettings>,
     pub telemetry: Option<crate::managed::TelemetrySettings>,
 }
@@ -391,6 +401,9 @@ impl Settings {
         }
         if let Some(v) = l.lsp_wait_ms {
             self.lsp_wait_ms = v.min(30_000);
+        }
+        if let Some(r) = l.reasoning {
+            self.reasoning.apply(r);
         }
         // Prices only affect the cost display, so any layer may set them.
         self.pricing.extend(l.pricing);

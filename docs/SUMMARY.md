@@ -6,6 +6,7 @@
 
 - [Getting started](getting-started.md)
 - [Configuration reference](configuration.md)
+- [Reasoning and thinking](reasoning.md)
 
 # Teams and organisations
 

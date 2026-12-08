@@ -204,6 +204,9 @@ class ChatSession {
       case "pickModel":
         await this.pickModel();
         break;
+      case "pickEffort":
+        await this.pickEffort();
+        break;
       case "newChat":
         this.post({ type: "clear" });
         await this.start();
@@ -286,6 +289,33 @@ class ChatSession {
     this.mode = mode;
     if (this.sessionId) await (await this.server.get()).call("session/setMode", { sessionId: this.sessionId, mode });
     this.post({ type: "mode", mode });
+  }
+
+  /** Reasoning effort / thinking for this session (session/setReasoning). */
+  async pickEffort(): Promise<void> {
+    if (!this.sessionId) return;
+    const rpc = await this.server.get();
+    const now = (await rpc.call("session/status", { sessionId: this.sessionId })).reasoning ?? {};
+    const items: (vscode.QuickPickItem & { set: any })[] = [
+      { label: "Default", description: "the model decides", set: { effort: "default", thinking: "auto" } },
+      { label: "Low", description: "fast; little or no thinking", set: { effort: "low" } },
+      { label: "Medium", set: { effort: "medium" } },
+      { label: "High", set: { effort: "high" } },
+      { label: "Extra high", description: "xhigh", set: { effort: "xhigh" } },
+      { label: "Max", description: "deepest reasoning, slowest", set: { effort: "max" } },
+      { label: "Thinking off", description: "no reasoning step", set: { thinking: "off" } },
+      { label: now.show === false ? "Show thinking" : "Hide thinking", description: "the model still thinks either way", set: { show: now.show === false } },
+    ];
+    const pick = await vscode.window.showQuickPick(items, { placeHolder: `Reasoning (now ${now.label ?? "default"})` });
+    if (!pick) return;
+    try {
+      const params: any = { sessionId: this.sessionId, ...pick.set };
+      if (pick.set.effort && pick.set.effort !== "default" && now.thinking === "off") params.thinking = "auto";
+      const r = await rpc.call("session/setReasoning", params);
+      this.post({ type: "reasoning", reasoning: r });
+    } catch (e: any) {
+      vscode.window.showWarningMessage(`Venus: ${e?.message ?? e}`);
+    }
   }
 
   private async pickModel(): Promise<void> {
@@ -381,6 +411,7 @@ class ChatSession {
       try {
         const s = await this.server.rpc.call("session/status", { sessionId: this.sessionId });
         this.post({ type: "stats", stats: s });
+        if (s.reasoning) this.post({ type: "reasoning", reasoning: s.reasoning });
         this.ext.setStatus(s);
       } catch {
         /* closed */
@@ -627,6 +658,10 @@ export function activate(ctx: vscode.ExtensionContext): void {
         { placeHolder: "Permission mode" }
       );
       if (pick) await v.active()?.setMode(pick.mode);
+    }),
+    vscode.commands.registerCommand("venus.setEffort", async () => {
+      await focusChat();
+      await v.active()?.pickEffort();
     }),
     vscode.commands.registerCommand("venus.history", async () => {
       await focusChat();

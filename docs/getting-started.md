@@ -25,6 +25,7 @@ first steps:
 
 - `/init` writes a `VENUS.md` describing how to build and test the project;
 - **Shift+Tab** cycles the permission modes: ask before edits → edit automatically → plan (read-only);
+- `/effort high` makes the model think harder (or write **ultrathink** in one prompt), and **ctrl+o** shows its reasoning;
 - `@path/to/file` attaches a file, and **Ctrl+V** pastes a screenshot;
 - `/help` lists every command.
 

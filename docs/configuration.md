@@ -21,6 +21,7 @@ Settings are JSON, merged in this order (later wins, except where noted):
 | `lsp`, `lsp_servers`, `lsp_wait_ms` | language servers for diagnostics and the `Lsp` tool |
 | `browser` | `path` to Chrome/Chromium/Edge, `allowed_hosts` (private-network hosts the Browser tool may open) |
 | `stream` | show replies as they are written (default `true`) |
+| `reasoning` | `effort`, `thinking`, `show` and more; see [Reasoning and thinking](reasoning.md) |
 | `pricing` | USD per million tokens per model, for the cost display |
 | `context_window`, `compact_threshold`, `max_turns`, `max_output_tokens` | context and loop limits |
 | `audit` | `{enabled, dir, include_inputs}`: local hash-chained audit log (your settings or policy only) |

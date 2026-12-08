@@ -43,6 +43,21 @@ kbd { font-family: var(--mono); font-size: .9em; border: 1px solid var(--border)
 .md td, .md th { border: 1px solid var(--border); padding: 3px 8px; text-align: left; }
 .md a { color: var(--vscode-textLink-foreground); }
 
+/* thinking: live while streaming, then collapsed ("Thought for Ns"); click to open */
+.thought { margin: 0 0 10px; font-size: .93em; color: var(--muted); }
+.thought .head { display: flex; gap: 6px; align-items: baseline; cursor: pointer; padding-left: 18px; position: relative; font-style: italic; }
+.thought .head::before { content: "✻"; position: absolute; left: 0; color: var(--venus); font-style: normal; }
+.thought.live .head::before { display: inline-block; animation: spin 2.4s linear infinite; }
+.thought .chev { transition: transform .1s; font-style: normal; opacity: .7; }
+.thought.open .chev { transform: rotate(90deg); }
+.thought .body { display: none; margin: 4px 0 0 18px; padding: 2px 0 2px 10px; border-left: 2px solid var(--border); white-space: pre-wrap; font-style: italic; overflow-wrap: anywhere; line-height: 1.5; }
+.thought.live .body { display: block; max-height: 4.6em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 40%); mask-image: linear-gradient(to bottom, transparent, #000 40%); }
+.thought.live .chev { display: none; }
+.thought.open .body { display: block; max-height: none; -webkit-mask-image: none; mask-image: none; }
+.pill.effort { color: var(--muted); flex-shrink: 0; }
+.pill.effort.on { color: var(--venus); border-color: #a78bfa66; }
+#model { min-width: 0; flex-shrink: 1; }
+
 /* tool calls, Claude-Code style: ⏺ Name(arg)  ⎿ result */
 .tool { margin: 0 0 10px; font-size: .95em; }
 .tool .head { display: flex; gap: 6px; align-items: baseline; cursor: pointer; padding-left: 18px; position: relative; }

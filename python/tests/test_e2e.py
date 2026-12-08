@@ -188,6 +188,53 @@ class E2E(unittest.TestCase):
         self.assertTrue(any("branch `venus/" in o for o in outs))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "DOCS.md")), "worktree edits must not touch main checkout")
 
+    # ---- reasoning --------------------------------------------------------------------
+    def records(self, path):
+        with open(path) as f:
+            return [json.loads(l) for l in f if l.strip()]
+
+    def test_thinking_is_shown_and_sent_back(self):
+        rec = os.path.join(self.tmp, "rec.jsonl")
+        ev = self.run_venus([
+            [{"thinking": "Read calc.py first."}, {"tool": "Read", "input": {"file_path": "calc.py"}}],
+            [{"thinking": "The bug is a minus."}, {"text": "Found it."}],
+        ], "--effort", "high", extra_env={"VENUS_MOCK_RECORD": rec})
+        th = [e["text"] for e in ev if e["type"] == "thinking"]
+        self.assertEqual(th, ["Read calc.py first.", "The bug is a minus."])
+        kinds = [e["type"] for e in ev]
+        self.assertLess(kinds.index("thinking"), kinds.index("tool_start"))
+        r = self.records(rec)
+        self.assertEqual(r[0]["reasoning"]["effort"], "high")
+        # The second request carries the first step's thinking (signature round-trip).
+        self.assertEqual(r[0]["thinking_blocks"], 0)
+        self.assertEqual(r[1]["thinking_blocks"], 1)
+
+    def test_reasoning_settings_keyword_and_hidden_thinking(self):
+        with open(os.path.join(self.home, "settings.json"), "w") as f:
+            json.dump({"model": "mock/m", "reasoning": {"effort": "low", "show": False}}, f)
+        rec = os.path.join(self.tmp, "rec.jsonl")
+        ev = self.run_venus([[{"thinking": "secret plan"}, {"text": "ok"}]],
+                            extra_env={"VENUS_MOCK_RECORD": rec})
+        self.assertFalse([e for e in ev if e["type"] in ("thinking", "thinking_delta")])
+        self.assertEqual(self.records(rec)[0]["reasoning"], {"effort": "low", "thinking": "auto", "show": False})
+        # "ultrathink" raises one request to max; --thinking off wins over settings.
+        sp = os.path.join(self.tmp, "s2.json")
+        with open(sp, "w") as f:
+            json.dump([[{"text": "ok"}]], f)
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_MOCK_SCRIPT": sp, "VENUS_MOCK_RECORD": rec}
+        p = subprocess.run([BIN, "-p", "please ultrathink this", "-m", "mock/m", "--output-format", "stream-json"],
+                           cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.records(rec)[-1]["reasoning"]["effort"], "max")
+        self.assertIn("effort max for this request", p.stdout)
+        p = subprocess.run([BIN, "-p", "x", "-m", "mock/m", "--thinking", "off"],
+                           cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(self.records(rec)[-1]["reasoning"]["thinking"], "off")
+        bad = subprocess.run([BIN, "-p", "x", "-m", "mock/m", "--effort", "huge"],
+                             cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(bad.returncode, 0)
+
     def test_agent_team(self):
         ev = self.run_venus([
             {"match": "ALPHA", "steps": [

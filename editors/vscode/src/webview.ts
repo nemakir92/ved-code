@@ -34,6 +34,7 @@ export function chatHtml(cspSource: string, nonce: string, scriptUri: string, st
       <button id="mode" class="pill" title="Permission mode (Shift+Tab)"></button>
       <button id="at" class="icon" title="Attach a file (@)">@</button>
       <span class="grow"></span>
+      <button id="effort" class="pill effort" title="Reasoning effort"></button>
       <button id="model" class="pill subtle" title="Change model"></button>
       <button id="send" class="send" title="Send (Enter)" aria-label="Send">↑</button>
     </div>

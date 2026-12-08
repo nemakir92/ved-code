@@ -2,7 +2,9 @@
 //!
 //! `VENUS_MOCK_SCRIPT` points at a JSON array; element *n* is the response to the *n*-th model
 //! call in a conversation (n = number of assistant messages already present). Each element is
-//! an array of blocks: `{"text": "..."}` or `{"tool": "Name", "input": {...}}`.
+//! an array of blocks: `{"text": "..."}`, `{"thinking": "..."}` or `{"tool": "Name", "input": {...}}`.
+//! `VENUS_MOCK_RECORD` names a file that gets one JSON line per request (model, reasoning,
+//! number of messages), so tests can check what would have been sent.
 
 use anyhow::{anyhow, Result};
 use async_trait::async_trait;
@@ -45,6 +47,17 @@ impl Provider for MockProvider {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
+        let th = r.thinking();
+        if !th.is_empty() {
+            if pause == 0 {
+                on(StreamDelta::Thinking(th));
+            } else {
+                for w in th.split_inclusive(' ') {
+                    on(StreamDelta::Thinking(w.to_string()));
+                    tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+                }
+            }
+        }
         for w in r.text().split_inclusive(' ') {
             on(StreamDelta::Text(w.to_string()));
             if pause > 0 {
@@ -55,6 +68,25 @@ impl Provider for MockProvider {
     }
 
     async fn complete(&self, req: &CompletionRequest) -> Result<ModelResponse> {
+        if let Ok(path) = std::env::var("VENUS_MOCK_RECORD") {
+            use std::io::Write;
+            let line = serde_json::json!({
+                "model": req.model,
+                "messages": req.messages.len(),
+                "reasoning": req.reasoning.map(|r| serde_json::json!({
+                    "effort": r.effort, "thinking": r.thinking, "show": r.show,
+                })),
+                "thinking_blocks": req.messages.iter().flat_map(|m| &m.content)
+                    .filter(|b| b.is_thinking()).count(),
+            });
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+            {
+                let _ = writeln!(f, "{line}");
+            }
+        }
         // Summarisation requests (compaction) get a canned summary.
         if req.tools.is_empty() && req.system.contains("summariz") {
             return Ok(ModelResponse {
@@ -98,6 +130,12 @@ impl Provider for MockProvider {
         for (i, b) in arr.iter().enumerate() {
             if let Some(t) = b.get("text").and_then(|t| t.as_str()) {
                 content.push(ContentBlock::Text { text: t.into() });
+            } else if let Some(t) = b.get("thinking").and_then(|t| t.as_str()) {
+                content.push(ContentBlock::Thinking {
+                    text: t.into(),
+                    signature: Some(format!("mock-sig-{n}-{i}")),
+                    redacted: None,
+                });
             } else if let Some(name) = b.get("tool").and_then(|t| t.as_str()) {
                 content.push(ContentBlock::ToolUse {
                     id: format!("mock_{n}_{i}"),
@@ -109,6 +147,7 @@ impl Provider for MockProvider {
                 });
             }
         }
+        let thought = content.iter().any(|b| b.is_thinking());
         let stop_reason = if content
             .iter()
             .any(|b| matches!(b, ContentBlock::ToolUse { .. }))
@@ -123,6 +162,7 @@ impl Provider for MockProvider {
             usage: Usage {
                 input_tokens: 10,
                 output_tokens: 5,
+                reasoning_tokens: if thought { 3 } else { 0 },
                 ..Default::default()
             },
         })

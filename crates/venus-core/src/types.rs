@@ -33,6 +33,23 @@ pub enum ContentBlock {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<ImageData>,
     },
+    /// The model's reasoning. Claude returns it with a `signature` (or, when redacted, only
+    /// encrypted `redacted` data) that must be sent back unchanged in later requests; reasoning
+    /// text from OpenAI-compatible servers has neither and is only shown.
+    Thinking {
+        #[serde(default)]
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signature: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        redacted: Option<String>,
+    },
+}
+
+impl ContentBlock {
+    pub fn is_thinking(&self) -> bool {
+        matches!(self, ContentBlock::Thinking { .. })
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +101,15 @@ impl Message {
                 ContentBlock::ToolResult {
                     content, images, ..
                 } => content.len() + images.len() * 6000,
+                ContentBlock::Thinking {
+                    text,
+                    signature,
+                    redacted,
+                } => {
+                    text.len()
+                        + signature.as_ref().map(|s| s.len() / 3).unwrap_or(0)
+                        + redacted.as_ref().map(|s| s.len() / 3).unwrap_or(0)
+                }
             })
             .sum::<usize>()
             / 4
@@ -109,6 +135,9 @@ pub struct Usage {
     /// Part of `input_tokens` written to the prompt cache (billed at a premium).
     #[serde(default)]
     pub cache_write_tokens: u64,
+    /// Part of `output_tokens` spent on reasoning (already included in `output_tokens`).
+    #[serde(default)]
+    pub reasoning_tokens: u64,
 }
 
 impl std::ops::AddAssign for Usage {
@@ -117,6 +146,7 @@ impl std::ops::AddAssign for Usage {
         self.output_tokens += o.output_tokens;
         self.cache_read_tokens += o.cache_read_tokens;
         self.cache_write_tokens += o.cache_write_tokens;
+        self.reasoning_tokens += o.reasoning_tokens;
     }
 }
 
@@ -137,6 +167,18 @@ pub struct ModelResponse {
 }
 
 impl ModelResponse {
+    /// All reasoning text joined.
+    pub fn thinking(&self) -> String {
+        self.content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::Thinking { text, .. } if !text.is_empty() => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
     /// All text blocks joined.
     pub fn text(&self) -> String {
         self.content
@@ -158,6 +200,8 @@ pub struct CompletionRequest {
     pub max_tokens: u32,
     /// Stable id for this conversation, so providers can route repeated prefixes to a cache.
     pub cache_key: Option<String>,
+    /// Reasoning options; `None` sends no reasoning parameters (the provider's defaults).
+    pub reasoning: Option<crate::reasoning::Reasoning>,
 }
 
 /// Events emitted by the agent. Every surface (CLI, headless JSON, SDKs, IDE bridges)
@@ -183,6 +227,17 @@ pub enum AgentEvent {
     /// The stream restarted after a network hiccup: discard the partial text shown so far.
     StreamReset {
         agent: String,
+    },
+    /// The model's reasoning for this step (when the provider returns it and `reasoning.show`
+    /// is on). Arrives before the step's `AssistantText` / tool calls.
+    Thinking {
+        agent: String,
+        text: String,
+    },
+    /// Part of the reasoning still being written (only when streaming); `Thinking` follows.
+    ThinkingDelta {
+        agent: String,
+        text: String,
     },
     ToolStart {
         agent: String,

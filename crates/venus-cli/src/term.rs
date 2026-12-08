@@ -245,6 +245,22 @@ fn full(e: &AgentEvent, verbose: bool) -> Option<(String, String)> {
         AgentEvent::AssistantText { agent, text } => {
             Some((agent.clone(), format!("{}{}\n", tag(agent), text.trim())))
         }
+        AgentEvent::Thinking { agent, text } => {
+            let lines: Vec<&str> = text
+                .trim()
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .collect();
+            let keep = if verbose { lines.len() } else { 4 };
+            let mut s = format!("{}{DIM}\x1b[3m✻ Thinking{RESET}", tag(agent));
+            for l in lines.iter().take(keep) {
+                s += &format!("\n{DIM}\x1b[3m  │ {l}{RESET}");
+            }
+            if lines.len() > keep {
+                s += &format!("\n{DIM}  │ … {} more lines{RESET}", lines.len() - keep);
+            }
+            Some((agent.clone(), s))
+        }
         AgentEvent::ToolStart {
             agent, name, input, ..
         } => {

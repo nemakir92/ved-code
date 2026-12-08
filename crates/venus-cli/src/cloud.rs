@@ -716,6 +716,7 @@ mod tests {
                 api_key_env: Some("VENUS_TEST_UPSTREAM_KEY".into()),
                 max_tokens_field: None,
                 extra_headers: Default::default(),
+                send_reasoning: false,
             },
         );
         std::env::set_var("VENUS_TEST_UPSTREAM_KEY", "real-secret");

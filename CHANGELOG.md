@@ -3,6 +3,25 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.8.0
+**Reasoning controls.**
+- One effort setting for every provider (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`,
+  `max`): `--effort`, `/effort`, `"reasoning": {"effort": …}` in settings, the VS Code `✻` pill
+  and **Venus: Set Reasoning Effort**, and the **ultrathink** keyword for one request at max.
+- Claude 4.6 and later: adaptive thinking with `output_config.effort`; older Claude models: manual
+  `budget_tokens`. OpenAI: `reasoning_effort`; OpenRouter: `reasoning`.
+- `--thinking auto|on|off`, `/think on|off|auto|show|hide`; hiding thinking asks Claude to omit
+  the summary, so replies start sooner.
+- The model's thinking streams live (`✻ Thinking…`) and collapses to "Thought for Ns"; ctrl+o in
+  the terminal, or a click in VS Code, shows it. Classic mode prints a short excerpt.
+- Claude thinking blocks, including redacted ones, are now kept in the conversation and sent back
+  unchanged. Earlier versions dropped them, so Claude lost its reasoning between tool calls.
+- Reasoning text from OpenAI-compatible servers (`reasoning_content` or `reasoning`) is shown;
+  `send_reasoning` on a provider sends it back with tool calls for models that need it.
+- Reasoning tokens in `/cost`, `usage` events, the audit log and session status.
+- `venus serve`: `session/setReasoning`, `reasoning` in `session/status`, and `thinking_delta` /
+  `thinking` events; history includes thinking blocks.
+
 ## 0.7.1
 **Bug fix.**
 

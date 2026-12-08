@@ -52,6 +52,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("stop", "<name|all>", "stop a teammate"),
     ("model", "[provider/model]", "show or switch the model"),
+    (
+        "effort",
+        "[level]",
+        "reasoning effort: low | medium | high | xhigh | max | default",
+    ),
+    (
+        "think",
+        "[on|off|auto|show|hide]",
+        "turn thinking on or off, or show / hide it",
+    ),
     ("mode", "[mode]", "default | accept-edits | plan | bypass"),
     ("plan", "", "toggle read-only plan mode"),
     ("status", "", "version, model, key source, sandbox, cost"),
@@ -114,10 +124,11 @@ Shortcuts
   esc              interrupt the running agent (twice: clear input)
   ctrl+c           clear input · interrupt · press twice to quit      ctrl+d  quit
   ↑ / ↓            input history              pgup / pgdn / wheel   scroll
-  ctrl+o           expand / collapse tool output                     ctrl+l  redraw
+  ctrl+o           expand / collapse tool output and thinking        ctrl+l  redraw
   ctrl+v / alt+v   attach the image on the clipboard (or /image)
   tab              complete a /command        shift+drag            select text
-Prefixes:  /command   # remember a fact   @file include a file or image";
+Prefixes:  /command   # remember a fact   @file include a file or image
+Say \"ultrathink\" in a prompt to use maximum reasoning effort for that request.";
 
 fn builtin_prompt(name: &str, args: &str) -> Option<(String, bool)> {
     // (prompt, read_only)
@@ -189,6 +200,8 @@ pub struct Session {
     pub tool_names: Arc<Vec<String>>,
     pub tracker: Tracker,
     pub skip_sandbox: bool,
+    /// Copy of main's reasoning settings that status lines can read while main is busy.
+    pub reasoning: Arc<std::sync::Mutex<venus_core::reasoning::ReasoningSettings>>,
 }
 
 impl Session {
@@ -351,9 +364,10 @@ impl Session {
             format!("{:?}", venus_core::security::sandbox::detect()).to_lowercase()
         };
         format!(
-            "Venus Code {}\n  model     {}\n  api key   {key}\n  mode      {:?}\n  sandbox   {sandbox}\n  project   {}\n  session   {}\n  cost      {}",
+            "Venus Code {}\n  model     {}\n  reasoning {}\n  api key   {key}\n  mode      {:?}\n  sandbox   {sandbox}\n  project   {}\n  session   {}\n  cost      {}",
             env!("CARGO_PKG_VERSION"),
             a.provider_spec,
+            a.reasoning.label(),
             self.mode(),
             self.project_root.display(),
             a.session.as_ref().map(|s| s.id.as_str()).unwrap_or("-"),
@@ -472,6 +486,10 @@ impl Session {
                         self.agent.try_lock(),
                     ) {
                         (Ok((p, m)), Ok(mut a)) => {
+                            if a.model != m {
+                                // Thinking signatures belong to the model that wrote them.
+                                a.drop_thinking();
+                            }
                             a.provider = p;
                             a.model = m;
                             a.provider_spec = args.to_string();
@@ -484,6 +502,14 @@ impl Session {
                     }
                 }
             }
+            "effort" | "think" | "thinking" => match self.agent.try_lock() {
+                Err(_) => ui.print(&busy),
+                Ok(mut a) => {
+                    let msg = reasoning_command(&mut a.reasoning, name, args);
+                    *self.reasoning.lock().unwrap() = a.reasoning.clone();
+                    ui.print(&msg);
+                }
+            },
             "mode" => match args.parse::<PermissionMode>() {
                 Ok(PermissionMode::Bypass)
                     if venus_core::security::sandbox::detect()
@@ -840,6 +866,7 @@ pub async fn launch(
     } = rt;
     let ctx = agent.ctx.clone();
     let tool_names: Vec<String> = agent.tools.iter().map(|x| x.name()).collect();
+    let reasoning = Arc::new(std::sync::Mutex::new(agent.reasoning.clone()));
     let agent = Arc::new(tokio::sync::Mutex::new(agent));
     let main_actor =
         venus_core::team::spawn_actor(team.clone(), agent.clone(), LEAD.to_string(), None);
@@ -854,6 +881,7 @@ pub async fn launch(
         tool_names: Arc::new(tool_names),
         tracker,
         skip_sandbox: cli.dangerously_skip_sandbox,
+        reasoning,
     };
     let mut first: Vec<ContentBlock> = vec![];
     if !initial.trim().is_empty() {
@@ -899,5 +927,88 @@ impl Launched {
             .ok()
             .and_then(|a| a.session.as_ref().map(|s| s.id.clone()))
             .unwrap_or_default()
+    }
+}
+
+/// `/effort` and `/think`: change `r` and describe the result.
+pub fn reasoning_command(
+    r: &mut venus_core::reasoning::ReasoningSettings,
+    name: &str,
+    args: &str,
+) -> String {
+    use venus_core::reasoning::{Effort, ThinkingMode};
+    if name == "effort" {
+        return match args {
+            "" => format!(
+                "{}  {DIM}(set with /effort low | medium | high | xhigh | max | default; \"ultrathink\" in a prompt uses max for that request){RESET}",
+                r.label()
+            ),
+            "default" | "auto" | "reset" => {
+                r.effort = None;
+                format!("{DIM}effort: the model's default{RESET}")
+            }
+            _ => match args.parse::<Effort>() {
+                Ok(e) => {
+                    r.effort = Some(e);
+                    if e != Effort::None && r.thinking == ThinkingMode::Off {
+                        r.thinking = ThinkingMode::Auto;
+                    }
+                    format!("{DIM}{}{RESET}", r.label())
+                }
+                Err(e) => format!("{RED}{e}{RESET}"),
+            },
+        };
+    }
+    match args {
+        "" => format!(
+            "thinking {} · {} · {}",
+            r.thinking,
+            r.label(),
+            if r.show { "shown" } else { "hidden" }
+        ),
+        "show" => {
+            r.show = true;
+            format!("{DIM}thinking will be shown{RESET}")
+        }
+        "hide" => {
+            r.show = false;
+            format!("{DIM}thinking hidden (the model still thinks; replies start sooner){RESET}")
+        }
+        other => match other.parse::<ThinkingMode>() {
+            Ok(m) => {
+                r.thinking = m;
+                if m != ThinkingMode::Off && r.effort == Some(Effort::None) {
+                    r.effort = None;
+                }
+                format!("{DIM}thinking {m}{RESET}")
+            }
+            Err(e) => format!("{RED}{e}{RESET}"),
+        },
+    }
+}
+
+#[cfg(test)]
+mod reasoning_command_tests {
+    use super::reasoning_command;
+    use venus_core::reasoning::{Effort, ReasoningSettings, ThinkingMode};
+
+    #[test]
+    fn effort_and_think_commands() {
+        let mut r = ReasoningSettings::default();
+        assert!(reasoning_command(&mut r, "effort", "").contains("effort default"));
+        reasoning_command(&mut r, "effort", "xhigh");
+        assert_eq!(r.effort, Some(Effort::Xhigh));
+        reasoning_command(&mut r, "think", "off");
+        assert_eq!(r.thinking, ThinkingMode::Off);
+        assert_eq!(r.label(), "thinking off");
+        // Choosing an effort turns thinking back on.
+        reasoning_command(&mut r, "effort", "low");
+        assert_eq!(r.thinking, ThinkingMode::Auto);
+        reasoning_command(&mut r, "think", "hide");
+        assert!(!r.show);
+        reasoning_command(&mut r, "effort", "default");
+        assert_eq!(r.effort, None);
+        assert!(reasoning_command(&mut r, "effort", "huge").contains("unknown effort"));
+        assert!(reasoning_command(&mut r, "think", "maybe").contains("unknown thinking"));
     }
 }

@@ -151,6 +151,7 @@ mod tests {
             output_tokens: 2_000,
             cache_read_tokens: 90_000,
             cache_write_tokens: 5_000,
+            reasoning_tokens: 0,
         };
         // 5k plain * 2 + 90k * 0.10 + 5k * 2.5 + 2k * 10  (per million)
         let want = (5_000.0 * 2.0 + 90_000.0 * 0.10 + 5_000.0 * 2.5 + 2_000.0 * 10.0) / 1e6;

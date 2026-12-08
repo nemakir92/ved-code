@@ -18,6 +18,7 @@ pub mod net;
 pub mod pricing;
 pub mod prompt;
 pub mod providers;
+pub mod reasoning;
 pub mod runtime;
 pub mod security;
 pub mod session;

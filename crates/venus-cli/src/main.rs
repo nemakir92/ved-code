@@ -80,6 +80,12 @@ struct Cli {
     worktree: Option<String>,
     #[arg(long)]
     max_turns: Option<usize>,
+    /// Reasoning effort: none | minimal | low | medium | high | xhigh | max
+    #[arg(long, global = true)]
+    effort: Option<venus_core::reasoning::Effort>,
+    /// Thinking: auto (the model decides) | on | off
+    #[arg(long, global = true)]
+    thinking: Option<venus_core::reasoning::ThinkingMode>,
     /// Attach image(s) to the first prompt
     #[arg(long, num_args = 1..)]
     image: Vec<PathBuf>,
@@ -361,6 +367,8 @@ fn options(
     o.dangerously_skip_sandbox = cli.dangerously_skip_sandbox;
     o.worktree = cli.worktree.clone();
     o.max_turns = cli.max_turns;
+    o.effort = cli.effort;
+    o.thinking = cli.thinking;
     o.persist_session = !cli.no_session_persistence;
     o.cancel = cancel;
     o
@@ -381,7 +389,9 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
         if !partial
             && matches!(
                 e,
-                AgentEvent::TextDelta { .. } | AgentEvent::StreamReset { .. }
+                AgentEvent::TextDelta { .. }
+                    | AgentEvent::ThinkingDelta { .. }
+                    | AgentEvent::StreamReset { .. }
             )
         {
             return;

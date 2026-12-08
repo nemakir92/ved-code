@@ -29,7 +29,7 @@ async function rpcTest(): Promise<void> {
   fs.writeFileSync(script, JSON.stringify([
     [{ tool: "Read", input: { file_path: "a.py" } }],
     [{ tool: "Edit", input: { file_path: "a.py", old_string: "x = 1", new_string: "x = 2" } }],
-    [{ text: "**done**" }],
+    [{ thinking: "x should become 2" }, { text: "**done**" }],
   ]));
   const env = { ...process.env, VENUS_HOME: home, VENUS_MOCK_SCRIPT: script, VENUS_NO_KEYCHAIN: "1" };
   delete (env as any).ANTHROPIC_API_KEY;
@@ -56,10 +56,29 @@ async function rpcTest(): Promise<void> {
   assert.strictEqual(a.params.files.length, 1);
   assert.strictEqual(a.params.files[0].original, "x = 1\n");
   assert.strictEqual(a.params.files[0].proposed, "x = 2\n");
+  const events: any[] = [];
+  rpc.on("notification", (n: Notification) => { if (n.method === "session/event") events.push(n.params.event); });
   const done = waitFor(rpc, (n) => n.method === "session/event" && n.params.event.type === "done");
   await rpc.call("approval/respond", { requestId: a.params.requestId, decision: "once" });
   const d = await done;
   assert.strictEqual(d.params.event.result, "**done**");
+  // Thinking streams and then arrives whole, before the reply.
+  const kinds = events.map((e) => e.type);
+  assert.ok(kinds.includes("thinking_delta"), kinds.join(","));
+  const th = events.find((e) => e.type === "thinking");
+  assert.strictEqual(th.text, "x should become 2");
+  assert.ok(kinds.indexOf("thinking") < kinds.indexOf("assistant_text"));
+  // Reasoning controls.
+  const r = await rpc.call("session/setReasoning", { sessionId: s.sessionId, effort: "high" });
+  assert.strictEqual(r.effort, "high");
+  const st = await rpc.call("session/status", { sessionId: s.sessionId });
+  assert.strictEqual(st.reasoning.label, "effort high");
+  await assert.rejects(rpc.call("session/setReasoning", { sessionId: s.sessionId, effort: "huge" }));
+  const off = await rpc.call("session/setReasoning", { sessionId: s.sessionId, thinking: "off", show: false });
+  assert.strictEqual(off.label, "thinking off");
+  assert.strictEqual(off.show, false);
+  const hist = await rpc.call("session/history", { sessionId: s.sessionId });
+  assert.ok(hist.messages.some((m: any) => m.content.some((b: any) => b.type === "thinking" && b.text === "x should become 2")));
   assert.strictEqual(fs.readFileSync(path.join(repo, "a.py"), "utf8"), "x = 2\n");
   await assert.rejects(rpc.call("no/such"));
   rpc.stop();
@@ -73,7 +92,7 @@ function webviewTest(): void {
   const js = fs.readFileSync(path.resolve(__dirname, "../../media/chat.js"), "utf8");
   // A tiny DOM stub, enough for the script to boot and expose md().
   const node = (): any => ({
-    appendChild() {}, remove() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
+    appendChild() {}, remove() {}, addEventListener() {}, querySelector: () => node(), querySelectorAll: () => [], insertBefore() {},
     setSelectionRange() {}, focus() {}, scrollIntoView() {}, classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
     style: {}, dataset: {}, children: [], value: "", selectionStart: 0, scrollHeight: 0, scrollTop: 0, clientHeight: 0, textContent: "", innerHTML: "",
   });
@@ -97,6 +116,12 @@ function webviewTest(): void {
   assert.ok(link.includes('href="https://ok.dev"'), link);
   const t = md("| a | b |\n|---|---|\n| 1 | 2 |\n\n- one\n- two\n\n1. x");
   assert.ok(t.includes("<th>a</th>") && t.includes("<td>2</td>") && t.includes("<ul><li>one</li>") && t.includes("<ol><li>x</li></ol>"), t);
+  // Thinking events render without errors (live block, then the final text).
+  vm.runInContext(`onAgentEvent({type:"thinking_delta",agent:"main",text:"hmm"});
+    onAgentEvent({type:"text_delta",agent:"main",text:"Hi"});
+    onAgentEvent({type:"thinking",agent:"main",text:"hmm, yes"});
+    onAgentEvent({type:"assistant_text",agent:"main",text:"Hi"});
+    onAgentEvent({type:"thinking",agent:"other",text:"no stream"});`, ctx);
   console.log("webview: ok");
 }
 

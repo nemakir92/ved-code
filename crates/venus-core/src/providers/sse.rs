@@ -7,6 +7,8 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamDelta {
     Text(String),
+    /// Reasoning text as it arrives.
+    Thinking(String),
     /// The stream broke and is being retried from the start: discard text shown so far.
     Reset,
 }

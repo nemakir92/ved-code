@@ -164,11 +164,16 @@ impl Tracker {
             }
         );
         s += &format!(
-            "Tokens: {} in ({} cached read, {} cache write) · {} out\n",
+            "Tokens: {} in ({} cached read, {} cache write) · {} out{}\n",
             fmt_tokens(g.total.input_tokens),
             fmt_tokens(g.total.cache_read_tokens),
             fmt_tokens(g.total.cache_write_tokens),
-            fmt_tokens(g.total.output_tokens)
+            fmt_tokens(g.total.output_tokens),
+            if g.total.reasoning_tokens > 0 {
+                format!(" ({} reasoning)", fmt_tokens(g.total.reasoning_tokens))
+            } else {
+                String::new()
+            }
         );
         for (name, t) in &g.threads {
             if t.tokens == 0 {
@@ -278,8 +283,7 @@ mod tests {
             usage: Usage {
                 input_tokens: 50_000,
                 output_tokens: 1_000,
-                cache_read_tokens: 0,
-                cache_write_tokens: 0,
+                ..Default::default()
             },
         });
         // 50k * $2/M + 1k * $10/M = $0.11

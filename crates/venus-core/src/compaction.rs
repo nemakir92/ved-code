@@ -13,6 +13,11 @@ pub fn total_tokens(msgs: &[Message]) -> usize {
 pub fn elide_old_outputs(msgs: &mut [Message], keep_last: usize) {
     let n = msgs.len();
     for m in msgs.iter_mut().take(n.saturating_sub(keep_last)) {
+        // Reasoning from finished earlier turns may be dropped (providers ignore or strip it);
+        // keep a block if it is all the message has.
+        if m.content.iter().any(|b| !b.is_thinking()) {
+            m.content.retain(|b| !b.is_thinking());
+        }
         for b in m.content.iter_mut() {
             match b {
                 ContentBlock::ToolResult {
@@ -65,6 +70,8 @@ fn render(msgs: &[Message]) -> String {
                     &content[..content.floor_char_boundary(800)]
                 )),
                 ContentBlock::Image { .. } => out.push_str("[image]\n"),
+                // Reasoning is not part of what was said or done.
+                ContentBlock::Thinking { .. } => {}
             }
         }
     }
@@ -118,6 +125,8 @@ pub async fn compact(
         tools: vec![],
         max_tokens: 4000,
         cache_key: None,
+        // Summaries use the provider's defaults.
+        reasoning: None,
     };
     let summary = provider
         .complete(&req)

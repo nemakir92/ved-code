@@ -39,6 +39,9 @@ pub struct RuntimeOptions {
     pub dangerously_skip_sandbox: bool,
     pub worktree: Option<String>,
     pub max_turns: Option<usize>,
+    /// Overrides `reasoning.effort` / `reasoning.thinking` from settings.
+    pub effort: Option<crate::reasoning::Effort>,
+    pub thinking: Option<crate::reasoning::ThinkingMode>,
     pub persist_session: bool,
     pub approver: Arc<dyn Approver>,
     pub events: EventSink,
@@ -60,6 +63,8 @@ impl RuntimeOptions {
             dangerously_skip_sandbox: false,
             worktree: None,
             max_turns: None,
+            effort: None,
+            thinking: None,
             persist_session: true,
             approver,
             events,
@@ -324,6 +329,12 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     }
     if let Some(t) = opts.max_turns {
         settings.max_turns = t;
+    }
+    if opts.effort.is_some() {
+        settings.reasoning.effort = opts.effort;
+    }
+    if let Some(t) = opts.thinking {
+        settings.reasoning.thinking = t;
     }
     let policy = settings.managed.clone();
     if policy

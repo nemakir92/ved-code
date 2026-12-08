@@ -230,6 +230,8 @@ struct App {
     tool_at: HashMap<String, usize>,
     /// Entry index of each agent's reply that is still streaming in.
     streaming: HashMap<String, usize>,
+    /// Agent → index of its live thinking entry.
+    thinking: HashMap<String, usize>,
     input: TextInput,
     /// Lines scrolled up from the bottom (0 = following the newest output).
     scroll: usize,
@@ -272,9 +274,106 @@ impl App {
         self.flash = Some((s.into(), Instant::now()));
     }
 
+    /// An entry was inserted at `at`: move every stored index at or after it.
+    fn shift_indexes(&mut self, at: usize) {
+        for m in [&mut self.tool_at, &mut self.streaming, &mut self.thinking] {
+            for i in m.values_mut() {
+                if *i >= at {
+                    *i += 1;
+                }
+            }
+        }
+    }
+
+    /// The agent moved on from thinking (text or a tool call started): stop the animation.
+    fn end_thinking(&mut self, agent: &str) {
+        if let Some(&i) = self.thinking.get(agent) {
+            if let Some(Entry {
+                kind: Kind::Thinking { started, took, .. },
+                ..
+            }) = self.entries.get_mut(i)
+            {
+                if took.is_none() {
+                    *took = Some(started.elapsed());
+                }
+                self.entries[i].invalidate();
+            }
+        }
+    }
+
     fn on_agent(&mut self, e: AgentEvent) {
         match e {
+            AgentEvent::ThinkingDelta { agent, text } => {
+                if let Some(&i) = self.thinking.get(&agent) {
+                    if let Some(Entry {
+                        kind:
+                            Kind::Thinking {
+                                text: t,
+                                took: None,
+                                ..
+                            },
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        t.push_str(&text);
+                        self.entries[i].invalidate();
+                        return;
+                    }
+                }
+                self.thinking.insert(agent.clone(), self.entries.len());
+                self.push(
+                    &agent,
+                    Kind::Thinking {
+                        text,
+                        started: Instant::now(),
+                        took: None,
+                    },
+                );
+            }
+            AgentEvent::Thinking { agent, text } => {
+                // Final text for the block that streamed, or a new block (no streaming).
+                if let Some(i) = self.thinking.remove(&agent) {
+                    if let Some(Entry {
+                        kind:
+                            Kind::Thinking {
+                                text: t,
+                                started,
+                                took,
+                            },
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        *t = text;
+                        if took.is_none() {
+                            *took = Some(started.elapsed());
+                        }
+                        self.entries[i].invalidate();
+                        return;
+                    }
+                }
+                // Keep it before the reply text that has already streamed.
+                let at = self
+                    .streaming
+                    .get(&agent)
+                    .copied()
+                    .unwrap_or(self.entries.len());
+                let entry = Entry::new(
+                    &agent,
+                    Kind::Thinking {
+                        text,
+                        started: Instant::now(),
+                        took: Some(std::time::Duration::ZERO),
+                    },
+                );
+                if at < self.entries.len() {
+                    self.entries.insert(at, entry);
+                    self.shift_indexes(at);
+                } else {
+                    self.entries.push(entry);
+                }
+            }
             AgentEvent::TextDelta { agent, text } => {
+                self.end_thinking(&agent);
                 if let Some(&i) = self.streaming.get(&agent) {
                     if let Some(Entry {
                         kind: Kind::Assistant(t),
@@ -290,6 +389,19 @@ impl App {
                 self.push(&agent, Kind::Assistant(text));
             }
             AgentEvent::StreamReset { agent } => {
+                if let Some(i) = self.thinking.get(&agent).copied() {
+                    if let Some(Entry {
+                        kind: Kind::Thinking { text, took, .. },
+                        ..
+                    }) = self.entries.get_mut(i)
+                    {
+                        text.clear();
+                        *took = None;
+                    }
+                    if let Some(e) = self.entries.get_mut(i) {
+                        e.invalidate();
+                    }
+                }
                 if let Some(i) = self.streaming.get(&agent).copied() {
                     if let Some(Entry {
                         kind: Kind::Assistant(t),
@@ -326,6 +438,8 @@ impl App {
                 input,
             } => {
                 self.streaming.remove(&agent);
+                self.end_thinking(&agent);
+                self.thinking.remove(&agent);
                 if name == "TodoWrite" {
                     let items = input["todos"]
                         .as_array()
@@ -472,9 +586,9 @@ impl App {
             (KeyCode::Char('o'), true) => {
                 self.expand = !self.expand;
                 self.flash(if self.expand {
-                    "tool output expanded"
+                    "tool output and thinking expanded"
                 } else {
-                    "tool output collapsed"
+                    "tool output and thinking collapsed"
                 });
                 return;
             }
@@ -823,6 +937,7 @@ impl App {
                 self.entries.clear();
                 self.tool_at.clear();
                 self.streaming.clear();
+                self.thinking.clear();
             }
             _ => {}
         }
@@ -1327,6 +1442,13 @@ impl App {
             .filter(|m| !m.is_empty())
             .unwrap_or_else(|| self.model.clone());
         left.push(Span::styled(model, Style::default().fg(theme::TEXT)));
+        if focus == "main" {
+            let label = self.session.reasoning.lock().unwrap().label();
+            if label != "effort default" {
+                left.push(sep());
+                left.push(Span::styled(label, Style::default().fg(theme::VIOLET)));
+            }
+        }
         if let Some(fr) = self
             .session
             .tracker
@@ -1431,6 +1553,7 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         entries: vec![],
         tool_at: HashMap::new(),
         streaming: HashMap::new(),
+        thinking: HashMap::new(),
         input: TextInput::default(),
         scroll: 0,
         expand: false,

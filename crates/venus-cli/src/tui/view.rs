@@ -16,6 +16,12 @@ pub enum Kind {
     Banner(String),
     User(String),
     Assistant(String),
+    /// The model's reasoning: streams live, then collapses (ctrl+o shows it all).
+    Thinking {
+        text: String,
+        started: Instant,
+        took: Option<Duration>,
+    },
     Tool {
         name: String,
         summary: String,
@@ -86,7 +92,10 @@ impl Entry {
     }
 
     fn running(&self) -> bool {
-        matches!(self.kind, Kind::Tool { output: None, .. })
+        matches!(
+            self.kind,
+            Kind::Tool { output: None, .. } | Kind::Thinking { took: None, .. }
+        )
     }
 
     /// Lines for this entry at `width`. Running tools animate, so they're never cached.
@@ -98,6 +107,10 @@ impl Entry {
         frame: usize,
     ) -> Vec<Line<'static>> {
         if matches!(&self.kind, Kind::Assistant(t) if t.trim().is_empty()) {
+            return vec![];
+        }
+        if matches!(&self.kind, Kind::Thinking { text, took: Some(_), .. } if text.trim().is_empty())
+        {
             return vec![];
         }
         let full = self.show(focus) == Show::Full;
@@ -230,6 +243,61 @@ impl Entry {
                     first,
                     rest,
                 )
+            }
+            Kind::Thinking {
+                text,
+                started,
+                took,
+            } => {
+                let st = Style::default()
+                    .fg(theme::DIM)
+                    .add_modifier(Modifier::ITALIC);
+                let mut head = self.tag();
+                head.push(Span::styled("✻ ", Style::default().fg(theme::VIOLET)));
+                let lines: Vec<&str> = text.trim().lines().collect();
+                match took {
+                    None => {
+                        let dots = [".  ", ".. ", "..."][frame % 3];
+                        head.push(Span::styled(format!("Thinking{dots}"), st));
+                    }
+                    Some(d) => {
+                        let secs = d.as_secs_f64();
+                        head.push(Span::styled(
+                            if secs >= 1.0 {
+                                format!("Thought for {secs:.0}s")
+                            } else {
+                                "Thought".to_string()
+                            },
+                            st,
+                        ));
+                        if !expand {
+                            head.push(Span::styled(
+                                "  (ctrl+o to show)",
+                                Style::default().fg(theme::FAINT),
+                            ));
+                        }
+                    }
+                }
+                let _ = started;
+                let mut v = vec![truncate_line(Line::from(head), w)];
+                // While thinking: the latest three rows. Expanded: all of it.
+                if expand || took.is_none() {
+                    let bar = vec![Span::styled("  │ ", Style::default().fg(theme::FAINT))];
+                    let mut rows: Vec<Line<'static>> = vec![];
+                    for l in &lines {
+                        rows.extend(wrap(
+                            vec![Span::styled(l.to_string(), st)],
+                            w,
+                            bar.clone(),
+                            bar.clone(),
+                        ));
+                    }
+                    if !expand {
+                        rows = rows.split_off(rows.len().saturating_sub(3));
+                    }
+                    v.extend(rows);
+                }
+                v
             }
             Kind::Plan(text) => {
                 let mut v = vec![Line::from(vec![

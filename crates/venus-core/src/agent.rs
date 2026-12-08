@@ -30,6 +30,8 @@ pub struct Agent {
     pub session: Option<Arc<SessionStore>>,
     pub usage: Usage,
     pub max_turns: usize,
+    /// Thinking / effort for this agent (starts from settings; `/effort` and `/think` change it).
+    pub reasoning: crate::reasoning::ReasoningSettings,
     failure_counts: HashMap<String, usize>,
     /// Prompt size the provider reported for the latest call (exact, unlike our estimate).
     last_prompt_tokens: usize,
@@ -51,6 +53,7 @@ impl Agent {
         session: Option<Arc<SessionStore>>,
         max_turns: usize,
     ) -> Self {
+        let reasoning = ctx.settings.reasoning.clone();
         Self {
             name,
             provider,
@@ -65,9 +68,24 @@ impl Agent {
             session,
             usage: Usage::default(),
             max_turns,
+            reasoning,
             failure_counts: HashMap::new(),
             last_prompt_tokens: 0,
             edited: vec![],
+        }
+    }
+
+    /// Remove reasoning blocks from the history (e.g. before switching to another model, which
+    /// can't verify the previous model's thinking signatures).
+    pub fn drop_thinking(&mut self) {
+        for m in self.messages.iter_mut() {
+            if m.content.iter().any(|b| !b.is_thinking()) {
+                m.content.retain(|b| !b.is_thinking());
+            } else {
+                m.content = vec![ContentBlock::Text {
+                    text: "(thinking omitted)".into(),
+                }];
+            }
         }
     }
 
@@ -253,6 +271,17 @@ impl Agent {
             role: Role::User,
             content,
         });
+        // "ultrathink" in the prompt raises this request's effort to max.
+        let mut reasoning = self.reasoning.request();
+        if self.reasoning.keywords && self.reasoning.thinking != crate::reasoning::ThinkingMode::Off
+        {
+            if let Some(e) = crate::reasoning::keyword_effort(&prompt_text) {
+                reasoning.effort = Some(e);
+                self.emit(AgentEvent::Notice {
+                    message: format!("effort {e} for this request"),
+                });
+            }
+        }
 
         let mut turns = 0;
         let mut check_rounds = 0;
@@ -302,15 +331,25 @@ impl Agent {
                     .session
                     .as_ref()
                     .map(|s| format!("{}:{}", s.id, self.name)),
+                reasoning: Some(reasoning),
             };
             let resp = if self.ctx.settings.stream {
                 let events = self.ctx.events.clone();
                 let agent = self.name.clone();
+                let show = reasoning.show;
                 let on = move |d: crate::providers::StreamDelta| match d {
                     crate::providers::StreamDelta::Text(text) => events(AgentEvent::TextDelta {
                         agent: agent.clone(),
                         text,
                     }),
+                    crate::providers::StreamDelta::Thinking(text) => {
+                        if show {
+                            events(AgentEvent::ThinkingDelta {
+                                agent: agent.clone(),
+                                text,
+                            })
+                        }
+                    }
                     crate::providers::StreamDelta::Reset => events(AgentEvent::StreamReset {
                         agent: agent.clone(),
                     }),
@@ -355,7 +394,8 @@ impl Agent {
                 a.record(
                     "model_call",
                     json!({"agent": self.name, "model": m, "input_tokens": u.input_tokens,
-                    "output_tokens": u.output_tokens, "cache_read_tokens": u.cache_read_tokens}),
+                    "output_tokens": u.output_tokens, "cache_read_tokens": u.cache_read_tokens,
+                    "reasoning_tokens": u.reasoning_tokens}),
                 );
             }
             self.emit(AgentEvent::Usage {
@@ -364,6 +404,13 @@ impl Agent {
                 model: self.provider_spec.clone(),
             });
 
+            let thought = resp.thinking();
+            if reasoning.show && !thought.trim().is_empty() {
+                self.emit(AgentEvent::Thinking {
+                    agent: self.name.clone(),
+                    text: thought,
+                });
+            }
             let text: String = resp
                 .content
                 .iter()
