@@ -224,6 +224,7 @@ impl Agent {
             self.emit(AgentEvent::Usage {
                 agent: self.name.clone(),
                 usage: resp.usage,
+                model: self.provider_spec.clone(),
             });
 
             let text: String = resp
@@ -413,9 +414,17 @@ impl Agent {
             }
             Decision::Ask(reason) => {
                 let rule = PermissionEngine::suggest_rule(name, tool.kind(), &subject);
+                let preview = tool.preview(&input, ctx);
                 match ctx
                     .approver
-                    .approve_tool(&self.name, name, &tool.summarize(&input), &reason, &rule)
+                    .approve_tool_with_preview(crate::tools::ApprovalRequest {
+                        agent: &self.name,
+                        tool: name,
+                        summary: &tool.summarize(&input),
+                        reason: &reason,
+                        always_rule: &rule,
+                        preview: preview.as_deref(),
+                    })
                     .await
                 {
                     Approval::Once => {}

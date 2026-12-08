@@ -161,6 +161,10 @@ pub struct Settings {
     pub env: EnvSettings,
     pub hooks: BTreeMap<String, Vec<HookMatcher>>,
     pub mcp_servers: BTreeMap<String, McpServerConfig>,
+    /// Extra or overriding model prices (USD per million tokens), keyed by "provider/model" or model id.
+    pub pricing: BTreeMap<String, crate::pricing::Price>,
+    /// Check GitHub for a newer release at most once a day (interactive sessions only).
+    pub update_check: bool,
 }
 
 impl Default for Settings {
@@ -241,6 +245,8 @@ impl Default for Settings {
             env: EnvSettings::default(),
             hooks: BTreeMap::new(),
             mcp_servers: BTreeMap::new(),
+            pricing: BTreeMap::new(),
+            update_check: true,
         }
     }
 }
@@ -263,6 +269,9 @@ pub struct SettingsLayer {
     pub hooks: BTreeMap<String, Vec<HookMatcher>>,
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, McpServerConfig>,
+    #[serde(default)]
+    pub pricing: BTreeMap<String, crate::pricing::Price>,
+    pub update_check: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,6 +306,14 @@ impl Settings {
         }
         if let Some(v) = l.compact_threshold {
             self.compact_threshold = v.clamp(0.3, 0.95);
+        }
+        // Prices only affect the cost display, so any layer may set them.
+        self.pricing.extend(l.pricing);
+        if let Some(v) = l.update_check {
+            // A repository must not be able to silence update notices.
+            if src == LayerSource::User {
+                self.update_check = v;
+            }
         }
         for (k, v) in l.providers {
             if untrusted_project {

@@ -51,14 +51,23 @@ static ASK: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
         (r"\b(eval|exec)\s", "dynamic evaluation"),
         (r"\b(ssh|scp|rsync|sftp)\s", "remote connection / copy"),
         (r"\bterraform\s+(apply|destroy)\b|\bkubectl\s+(delete|apply)\b", "infrastructure change"),
-        (r#"(^|[\s/=<'"])\.env(\.[A-Za-z0-9_-]+)?($|[\s;|&'"])|\bid_(rsa|ed25519|ecdsa)\b|\.pem\b|\.p12\b|\.(ssh|aws|gnupg|kube|docker)/|\.netrc\b|\.git-credentials\b|\bprintenv\b"#, "touches secrets / credential files"),
+        (r#"(^|[\s/=<'"])\.env(\.[A-Za-z0-9_-]+)?($|[\s;|&'"])|\bid_(rsa|ed25519|ecdsa)\b|\.pem\b|\.p12\b|\.(ssh|aws|gnupg|kube|docker)/|\.netrc\b|\.git-credentials\b|\bprintenv\b|\.venus/credentials|\.vector/credentials"#, "touches secrets / credential files"),
     ]
     .into_iter()
     .map(|(r, m)| (Regex::new(r).unwrap(), m))
     .collect()
 });
 
+static CREDS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\.venus|\.vector|VENUS_HOME|VECTOR_HOME)\S*credentials|credentials\.json\S*\b(venus|vector)\b").unwrap()
+});
+
 pub fn assess(cmd: &str) -> CmdRisk {
+    // Venus's stored API keys: never, in any mode. (The sandbox also hides the directory.)
+    let cred = crate::credentials::file_path();
+    if CREDS.is_match(cmd) || cmd.contains(&*cred.to_string_lossy()) {
+        return CmdRisk::Block("blocked: Venus's stored API keys are never readable by the agent".into());
+    }
     for (re, why) in BLOCK.iter() {
         if re.is_match(cmd) {
             return CmdRisk::Block(format!("blocked: {why}"));

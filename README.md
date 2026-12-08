@@ -5,7 +5,7 @@ A secure, model-agnostic agentic coding harness, written in Rust. You bring the 
 Phase 1 is a CLI agent. Its core is a library (`venus-code-core`) with a surface-neutral event stream, so IDE, desktop, web and mobile front-ends can use the same engine later.
 
 ```
-venus                                   # interactive session
+venus                                   # full-screen interactive session (first run walks you through setup)
 venus "fix the failing auth tests"      # interactive, starting with a prompt
 venus -p "summarise this repo" --output-format json   # headless / CI
 cat error.log | venus -p "explain this crash"         # piped input
@@ -17,6 +17,7 @@ cat error.log | venus -p "explain this crash"         # piped input
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | sh
+venus                 # first run: pick a provider, paste your key (hidden), choose a model
 venus doctor          # checks providers, sandbox, config
 ```
 
@@ -29,9 +30,9 @@ curl -fsSL .../install.sh | sh -s -- --uninstall
 VENUS_DOWNLOAD_BASE=https://mirror.corp/venus sh install.sh   # internal mirror (or file:///dir offline)
 ```
 
-Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, re-run the install command.
+Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, run `venus update` (it downloads the new release, verifies its SHA-256 checksum and swaps the binary in place). Interactive sessions tell you once a day when a new version is out; turn that off with `"update_check": false` in `~/.venus/settings.json` or `VENUS_NO_UPDATE_CHECK=1`.
 
-**Publishing releases** (maintainers): set `nemakir92` in `install.sh` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
+**Publishing releases** (maintainers): if you fork, change `nemakir92` in `install.sh`, `crates/venus-cli/src/update.rs` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
 
 **From source:** `cargo install --path crates/venus-cli` (Rust 1.91+).
 
@@ -51,9 +52,20 @@ Venus Code was previously called Vector Code. Upgrading needs no manual steps:
 
 ## Choose a model
 
-Models are written as `provider/model`. API keys are read only from environment variables and are never stored in settings.
+Models are written as `provider/model`.
 
-| Provider | Example | Key |
+### API keys
+
+```bash
+venus login              # choose a provider, paste the key (typed hidden), it is checked, then saved
+venus login anthropic    # or name it; for scripts: printf %s "$KEY" | venus login anthropic
+venus auth               # which keys are available and where from (always masked)
+venus logout [provider]  # remove stored keys
+```
+
+Keys go to your **OS keychain** (macOS Keychain, Windows Credential Manager, Linux Secret Service / GNOME Keyring / KWallet). Where no keychain is available (servers, containers, WSL) they go to `~/.venus/credentials.json`, created with mode `0600`. Keys never go into settings files, the agent can never read the credentials file (hard-blocked for both file tools and shell commands, in every mode, and hidden by the sandbox), and an environment variable such as `ANTHROPIC_API_KEY` always takes precedence over a stored key.
+
+| Provider | Example | Key (env var, or `venus login`) |
 |---|---|---|
 | Anthropic | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
 | OpenAI | `openai/gpt-5` | `OPENAI_API_KEY` |
@@ -151,11 +163,28 @@ backend ── SendMessage ──► frontend: "endpoint is GET /api/items, retu
 * `/agent` lists every agent (lead, teammates, subagents) with status, tokens and current activity. `/agent backend` replays its recent work and routes your messages to it. `/msg <name> <text>` sends one message, and `/stop <name|all>` stops teammates.
 * A team uses more tokens than one agent, so use it for genuinely parallel work and use `Task` for quick lookups. The default cap is 6 teammates.
 
+## The interactive interface
+
+`venus` opens a full-screen interface: a scrolling transcript with rendered markdown and syntax-highlighted code, tool calls with collapsible output, coloured diffs, a live todo list, and a multi-line input box. Approvals appear in place of the input box with a **diff preview of the exact change**: `y` allow once, `a` always allow (for this session), `n` deny and type what the agent should do instead. Plans in plan mode are approved the same way.
+
+The status line shows the model, how full the context window is, **session cost in USD**, git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model; prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
+
+| Keys | |
+|---|---|
+| `enter` · `alt+enter` / `shift+enter` / `ctrl+j` / trailing `\` | send · new line |
+| `esc` | interrupt the agent (keep typing to redirect it) |
+| `ctrl+c` | clear input → interrupt → press twice to quit; `ctrl+d` quits |
+| `↑` `↓` | input history (multi-line aware), command completion |
+| `pgup` `pgdn` / mouse wheel | scroll; hold `shift` to select text, or `/mouse` to turn capture off |
+| `ctrl+o` · `ctrl+l` · `tab` | expand tool output · redraw · complete a `/command` |
+
+`venus --classic` (or `VENUS_CLASSIC=1`) keeps the line-based prompt; it is also used automatically when the terminal can't host the full-screen view.
+
 ## Interactive commands
 
 ```
 /agent  /agent <name>  /team  /msg <name> <text>  /stop <name|all>      y / a / n → answer approvals
-/help  /model [p/m]  /mode [m]  /plan  /review  /security-review  /init  /commit  /pr
+/help  /status  /copy  /model [p/m]  /mode [m]  /plan  /review  /security-review  /init  /commit  /pr
 /compact [focus]  /context  /cost  /checkpoints  /rewind <n>  /snapshot  /snapshots  /restore <ref>
 /memory  /remember <fact>  /todos  /skills  /agents  /commands  /mcp  /permissions  /allow <rule>
 /sessions  /clear  /exit        # <note> → memory     @file / @image.png → attach     ctrl+c → interrupt
@@ -202,7 +231,7 @@ venus -p "Fix lint errors" --permission-mode accept-edits --allowed-tools "Bash(
 venus loop --every 900 "Check CI status of my open PRs and summarise failures"
 ```
 
-Headless runs never prompt: anything that would ask is denied unless a rule allows it. Ready-made pipelines live in `examples/ci/`, including an **`@venus` mention trigger** for issues and PRs.
+Headless runs never prompt: anything that would ask is denied unless a rule allows it. JSON results include `usage` and `total_cost_usd`. Ready-made pipelines live in `examples/ci/`, including an **`@venus` mention trigger** for issues and PRs.
 
 ## Python SDK
 

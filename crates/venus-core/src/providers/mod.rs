@@ -28,21 +28,16 @@ pub fn build(settings: &Settings, spec: &str) -> Result<(Arc<dyn Provider>, Stri
             anyhow!("unknown provider '{pname}'. Configure it under \"providers\" in settings.json")
         })?
         .clone();
-    let api_key = match &cfg.api_key_env {
-        Some(var) => match std::env::var(var) {
-            Ok(k) if !k.is_empty() => Some(k),
-            _ if cfg.kind == ProviderKind::Mock => None,
-            _ => {
-                // Local OpenAI-compatible servers usually need no key.
-                if cfg.kind == ProviderKind::Anthropic || pname == "openai" || pname == "openrouter"
-                {
-                    return Err(anyhow!(
-                        "environment variable {var} is not set (needed for provider '{pname}')"
-                    ));
-                }
-                None
-            }
-        },
+    let api_key = match crate::credentials::resolve(&pname, cfg.api_key_env.as_deref()) {
+        Some((k, _)) => Some(k),
+        None if cfg.kind == ProviderKind::Mock => None,
+        None if key_required(&pname, &cfg) => {
+            let var = cfg.api_key_env.as_deref().unwrap_or("an API key");
+            return Err(anyhow!(
+                "no API key for provider '{pname}'. Run `venus login {pname}` to store one securely, or set {var}"
+            ));
+        }
+        // Local OpenAI-compatible servers usually need no key.
         None => None,
     };
     let p: Arc<dyn Provider> = match cfg.kind {
@@ -53,6 +48,11 @@ pub fn build(settings: &Settings, spec: &str) -> Result<(Arc<dyn Provider>, Stri
         ProviderKind::Mock => Arc::new(mock::MockProvider::from_env()?),
     };
     Ok((p, model))
+}
+
+/// Hosted providers fail without a key; local servers (ollama, lmstudio, vllm) usually don't need one.
+pub fn key_required(name: &str, cfg: &crate::config::ProviderConfig) -> bool {
+    cfg.kind == ProviderKind::Anthropic || name == "openai" || name == "openrouter"
 }
 
 pub(crate) fn http_client() -> Result<reqwest::Client> {

@@ -100,14 +100,23 @@ pub struct ToolSpec {
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Usage {
+    /// All prompt tokens, cached ones included (= the size of the context sent).
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Part of `input_tokens` served from the provider's prompt cache (billed cheaper).
+    #[serde(default)]
+    pub cache_read_tokens: u64,
+    /// Part of `input_tokens` written to the prompt cache (billed at a premium).
+    #[serde(default)]
+    pub cache_write_tokens: u64,
 }
 
 impl std::ops::AddAssign for Usage {
     fn add_assign(&mut self, o: Self) {
         self.input_tokens += o.input_tokens;
         self.output_tokens += o.output_tokens;
+        self.cache_read_tokens += o.cache_read_tokens;
+        self.cache_write_tokens += o.cache_write_tokens;
     }
 }
 
@@ -171,6 +180,9 @@ pub enum AgentEvent {
     Usage {
         agent: String,
         usage: Usage,
+        /// "provider/model" that produced this usage (for cost accounting).
+        #[serde(default)]
+        model: String,
     },
     Compacted {
         before_tokens: usize,

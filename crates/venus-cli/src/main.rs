@@ -1,8 +1,14 @@
 //! `venus` — the Venus Code command-line interface.
 
 mod banner;
+mod login;
 mod repl;
+mod session;
 mod term;
+mod tracker;
+mod tui;
+mod update;
+mod wizard;
 
 use anyhow::{Context, Result};
 use base64::Engine;
@@ -80,6 +86,9 @@ struct Cli {
     verbose: bool,
     #[arg(long)]
     cwd: Option<PathBuf>,
+    /// Use the classic line-based prompt instead of the full-screen interface
+    #[arg(long)]
+    classic: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
 }
@@ -92,6 +101,29 @@ enum Cmd {
     Trust,
     /// Diagnose configuration, providers and sandbox
     Doctor,
+    /// Store an API key securely (OS keychain, or a file only you can read)
+    Login {
+        /// anthropic | openai | openrouter | any configured provider
+        provider: Option<String>,
+    },
+    /// Remove stored API keys (all, or one provider)
+    Logout { provider: Option<String> },
+    /// Show which API keys are available and where they come from
+    Auth,
+    /// Guided setup: provider, key, default model, system check
+    Setup,
+    /// Update venus to the latest release (verifies the checksum)
+    Update {
+        /// Only check whether an update is available
+        #[arg(long)]
+        check: bool,
+        /// Install a specific version, e.g. 0.4.0
+        #[arg(long)]
+        version: Option<String>,
+        /// Reinstall even if already up to date
+        #[arg(long)]
+        force: bool,
+    },
     /// Re-run a headless prompt on an interval (monitoring / babysitting loops)
     Loop {
         /// Interval in seconds
@@ -149,7 +181,16 @@ fn options(
 
 async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
     let fmt = cli.output_format;
-    let events: venus_core::tools::EventSink = Arc::new(move |e: AgentEvent| match fmt {
+    let root = find_project_root(&std::fs::canonicalize(&cwd)?);
+    let tracker = tracker::Tracker::new(
+        config::load(&root, cli.trust_project)
+            .map(|l| l.settings)
+            .unwrap_or_default(),
+    );
+    let tr = tracker.clone();
+    let events: venus_core::tools::EventSink = Arc::new(move |e: AgentEvent| {
+        tr.on_event(&e);
+        match fmt {
         OutputFormat::StreamJson => println!("{}", serde_json::to_string(&e).unwrap_or_default()),
         OutputFormat::Text => match &e {
             AgentEvent::Notice { message } => eprintln!("! {message}"),
@@ -167,6 +208,7 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
             _ => {}
         },
         OutputFormat::Json => {}
+        }
     });
     let cancel = Cancel::default();
     let c2 = cancel.clone();
@@ -197,7 +239,14 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
             Err(e)
         }
     };
-    let usage: Usage = rt.agent.usage;
+    let usage: Usage = tracker.total_usage();
+    let _ = rt.agent.usage;
+    let (cost, unpriced) = tracker.cost();
+    let cost_usd = if unpriced && cost == 0.0 {
+        serde_json::Value::Null
+    } else {
+        serde_json::json!((cost * 1e6).round() / 1e6)
+    };
     let wt_report = rt.worktree.as_ref().map(|w| w.finish());
     let (ok, text) = match res {
         Ok(t) => (true, t),
@@ -217,7 +266,7 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
         _ => println!(
             "{}",
             serde_json::json!({"type":"result","is_error":!ok,"result":text,"session_id":session_id,
-                "usage":usage,"worktree":wt_report})
+                "usage":usage,"total_cost_usd":cost_usd,"worktree":wt_report})
         ),
     }
     Ok(if ok { 0 } else { 1 })
@@ -251,15 +300,11 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     );
     println!("providers:");
     for (name, p) in &s.providers {
-        let key = match &p.api_key_env {
-            Some(k) => format!(
-                "{k} {}",
-                if std::env::var(k).map(|v| !v.is_empty()).unwrap_or(false) {
-                    "✓ set"
-                } else {
-                    "✗ not set"
-                }
-            ),
+        let key = match venus_core::credentials::resolve(name, p.api_key_env.as_deref()) {
+            Some((k, src)) => format!("✓ {} from {}", venus_core::credentials::mask(&k), src.label()),
+            None if venus_core::providers::key_required(name, p) => {
+                format!("✗ no key — venus login {name}")
+            }
             None => "no key needed".into(),
         };
         println!(
@@ -412,6 +457,20 @@ async fn real_main(cli: Cli) -> Result<i32> {
             doctor(&cwd).await?;
             return Ok(0);
         }
+        Some(Cmd::Login { provider }) => return login::login(provider.clone()).await,
+        Some(Cmd::Logout { provider }) => return login::logout(provider.clone()),
+        Some(Cmd::Auth) => return login::status(),
+        Some(Cmd::Setup) => {
+            return Ok(if wizard::run().await?.is_some() { 0 } else { 1 });
+        }
+        Some(Cmd::Update {
+            check,
+            version,
+            force,
+        }) => {
+            update::run(*check, version.clone(), *force).await?;
+            return Ok(0);
+        }
         Some(Cmd::Loop {
             every,
             times,
@@ -462,7 +521,19 @@ async fn real_main(cli: Cli) -> Result<i32> {
         );
         return run_headless(&cli, cwd, prompt).await;
     }
-    repl::run(&cli, cwd, prompt).await
+    let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if tty && wizard::needs_setup(cli.model.as_deref()) {
+        wizard::run().await?;
+    }
+    let full_screen = tty
+        && !cli.classic
+        && config::env_compat("CLASSIC").is_none()
+        && std::env::var("TERM").map(|t| t != "dumb").unwrap_or(true);
+    if full_screen {
+        tui::run(&cli, cwd, prompt).await
+    } else {
+        repl::run(&cli, cwd, prompt).await
+    }
 }
 
 fn chrono_now() -> String {

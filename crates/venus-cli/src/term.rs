@@ -7,12 +7,13 @@
 //! * A focus: the focused agent's events render in full; other agents render as compact lines.
 //!   Every agent's full log is kept so `/agent <name>` can replay it.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{mpsc, oneshot};
 use venus_core::security::permissions::PermissionMode;
 use venus_core::tools::{Approval, Approver};
+use crate::tracker::short_input;
 use venus_core::types::AgentEvent;
 
 pub const DIM: &str = "\x1b[2m";
@@ -47,14 +48,6 @@ struct Pending {
     tx: oneshot::Sender<Answer>,
 }
 
-#[derive(Clone, Default)]
-pub struct ThreadInfo {
-    pub kind: String,
-    pub status: String,
-    pub activity: String,
-    pub tokens: u64,
-}
-
 type Printer = Box<dyn rustyline::ExternalPrinter + Send>;
 
 #[derive(Clone)]
@@ -64,7 +57,6 @@ pub struct Term {
     pending: Arc<Mutex<VecDeque<Pending>>>,
     pub focus: Arc<Mutex<String>>,
     logs: Arc<Mutex<HashMap<String, VecDeque<String>>>>,
-    pub threads: Arc<Mutex<BTreeMap<String, ThreadInfo>>>,
     pub verbose: bool,
 }
 
@@ -103,7 +95,6 @@ impl Term {
             pending: Arc::default(),
             focus: Arc::new(Mutex::new("main".into())),
             logs: Arc::default(),
-            threads: Arc::default(),
             verbose,
         }
     }
@@ -214,32 +205,6 @@ fn first_lines(s: &str, n: usize) -> String {
     out.join("\n     ")
 }
 
-fn short_input(name: &str, input: &serde_json::Value) -> String {
-    let pick = |k: &str| input.get(k).and_then(|v| v.as_str()).map(|s| s.to_string());
-    let s = match name {
-        "Bash" => pick("command"),
-        "Read" | "Write" | "Edit" => pick("file_path"),
-        "Glob" | "Grep" => pick("pattern"),
-        "WebFetch" => pick("url"),
-        "Task" => pick("description"),
-        "Skill" => pick("name"),
-        "SpawnTeammate" | "StopTeammate" => pick("name"),
-        "SendMessage" => pick("to").map(|t| format!("→ {t}")),
-        "TeamTaskCreate" => pick("title"),
-        "TeamTaskClaim" | "TeamTaskUpdate" => input.get("id").map(|i| {
-            format!(
-                "#{i}{}",
-                pick("status")
-                    .map(|s| format!(" → {s}"))
-                    .unwrap_or_default()
-            )
-        }),
-        _ => None,
-    }
-    .unwrap_or_else(|| input.to_string());
-    s.chars().take(120).collect()
-}
-
 /// Stable per-agent colour for tags.
 fn agent_color(name: &str) -> String {
     if name == "main" {
@@ -343,60 +308,6 @@ fn full(e: &AgentEvent, verbose: bool) -> Option<(String, String)> {
 }
 
 pub fn render_event(term: &Term, e: &AgentEvent) {
-    // Track threads for /agent.
-    {
-        let mut th = term.threads.lock().unwrap();
-        match e {
-            AgentEvent::AgentStatus {
-                agent,
-                status,
-                detail,
-            } => {
-                let t = th.entry(agent.clone()).or_default();
-                t.kind = if agent == "main" {
-                    "lead".into()
-                } else {
-                    "teammate".into()
-                };
-                t.status = status.clone();
-                t.activity = detail.clone();
-            }
-            AgentEvent::ToolStart {
-                agent, name, input, ..
-            } => {
-                let t = th.entry(agent.clone()).or_insert_with(|| ThreadInfo {
-                    kind: "subagent".into(),
-                    status: "running".into(),
-                    ..Default::default()
-                });
-                t.activity = format!(
-                    "{name}({})",
-                    short_input(name, input)
-                        .chars()
-                        .take(50)
-                        .collect::<String>()
-                );
-            }
-            AgentEvent::Usage { agent, usage } => {
-                th.entry(agent.clone())
-                    .or_insert_with(|| ThreadInfo {
-                        kind: "subagent".into(),
-                        status: "running".into(),
-                        ..Default::default()
-                    })
-                    .tokens += usage.input_tokens + usage.output_tokens;
-            }
-            AgentEvent::Done { agent, .. } => {
-                if let Some(t) = th.get_mut(agent) {
-                    if t.kind == "subagent" {
-                        t.status = "done".into();
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
     let focus = term.focus();
     if let Some((agent, line)) = full(e, term.verbose) {
         term.log(&agent, line.clone());
@@ -579,6 +490,28 @@ impl Approver for TermApprover {
         match rx.await {
             Ok(Answer::Plan(m)) => m,
             _ => None,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::session::Ui for Term {
+    fn print(&self, s: &str) {
+        Term::print(self, s)
+    }
+    async fn confirm(&self, question: &str) -> bool {
+        matches!(self.read_line(&format!("{question} [y/N] ")).await,
+            Input::Line(a) if a.trim().eq_ignore_ascii_case("y") || a.trim().eq_ignore_ascii_case("yes"))
+    }
+    fn focus(&self) -> String {
+        Term::focus(self)
+    }
+    fn set_focus(&self, agent: &str) {
+        *self.focus.lock().unwrap() = agent.to_string();
+        let hist = self.history(agent, 30);
+        self.print(&format!("{CYAN}━━ {agent} ━━{RESET} {DIM}(last {} entries){RESET}", hist.len()));
+        for h in hist {
+            self.print(&h);
         }
     }
 }

@@ -166,6 +166,14 @@ impl Tool for WriteTool {
     fn subject(&self, input: &Value, ctx: &ToolCtx) -> Subject {
         path_subject(input, "file_path", ctx)
     }
+    fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
+        let path = ctx.resolve(s(input, "file_path")?);
+        let content = s(input, "content")?;
+        Some(match std::fs::read_to_string(&path) {
+            Ok(old) => diff_preview(&old, content),
+            Err(_) => diff_preview("", content),
+        })
+    }
     fn summarize(&self, input: &Value) -> String {
         format!(
             "{} ({} lines)",
@@ -227,6 +235,21 @@ impl Tool for EditTool {
     }
     fn subject(&self, input: &Value, ctx: &ToolCtx) -> Subject {
         path_subject(input, "file_path", ctx)
+    }
+    fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
+        let path = ctx.resolve(s(input, "file_path")?);
+        let (old_s, new_s) = (s(input, "old_string")?, s(input, "new_string")?);
+        let all = input.get("replace_all").and_then(|v| v.as_bool()).unwrap_or(false);
+        let text = std::fs::read_to_string(&path).ok()?;
+        if old_s.is_empty() || !text.contains(old_s) {
+            return None;
+        }
+        let new_text = if all {
+            text.replace(old_s, new_s)
+        } else {
+            text.replacen(old_s, new_s, 1)
+        };
+        Some(diff_preview(&text, &new_text))
     }
     fn summarize(&self, input: &Value) -> String {
         s(input, "file_path").unwrap_or("").into()

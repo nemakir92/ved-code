@@ -140,6 +140,8 @@ pub fn parse_response(v: &Value) -> Result<ModelResponse> {
             + u["cache_read_input_tokens"].as_u64().unwrap_or(0)
             + u["cache_creation_input_tokens"].as_u64().unwrap_or(0),
         output_tokens: u["output_tokens"].as_u64().unwrap_or(0),
+        cache_read_tokens: u["cache_read_input_tokens"].as_u64().unwrap_or(0),
+        cache_write_tokens: u["cache_creation_input_tokens"].as_u64().unwrap_or(0),
     };
     Ok(ModelResponse {
         content,
@@ -191,6 +193,7 @@ mod tests {
         let r = parse_response(&resp).unwrap();
         assert_eq!(r.stop_reason, StopReason::ToolUse);
         assert_eq!(r.usage.input_tokens, 100);
+        assert_eq!(r.usage.cache_read_tokens, 90);
         assert!(matches!(&r.content[1], ContentBlock::ToolUse { name, .. } if name == "Bash"));
     }
 }

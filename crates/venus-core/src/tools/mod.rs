@@ -68,6 +68,22 @@ pub trait Approver: Send + Sync {
     ) -> Approval;
     /// Returns the mode to switch to, or None to keep planning.
     async fn approve_plan(&self, plan: &str) -> Option<PermissionMode>;
+    /// Like `approve_tool`, with a preview of the change (e.g. a diff) when the tool has one.
+    /// Front-ends that can show it override this; the default ignores the preview.
+    async fn approve_tool_with_preview(&self, req: ApprovalRequest<'_>) -> Approval {
+        self.approve_tool(req.agent, req.tool, req.summary, req.reason, req.always_rule)
+            .await
+    }
+}
+
+/// Everything a front-end needs to ask the user about one tool call.
+pub struct ApprovalRequest<'a> {
+    pub agent: &'a str,
+    pub tool: &'a str,
+    pub summary: &'a str,
+    pub reason: &'a str,
+    pub always_rule: &'a str,
+    pub preview: Option<&'a str>,
 }
 
 pub struct DenyAllApprover;
@@ -174,6 +190,11 @@ pub trait Tool: Send + Sync {
     /// What the permission engine evaluates (path, command, domain).
     fn subject(&self, _input: &Value, _ctx: &ToolCtx) -> Subject {
         Subject::None
+    }
+    /// What the call would change, shown before approval (a unified diff for file edits).
+    /// Must not modify anything.
+    fn preview(&self, _input: &Value, _ctx: &ToolCtx) -> Option<String> {
+        None
     }
     /// One-line human summary for approval prompts and the transcript.
     fn summarize(&self, input: &Value) -> String {

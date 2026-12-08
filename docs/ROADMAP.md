@@ -28,6 +28,13 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 | 22 | Cross-device session handoff and chat triggers | 🟡 | ✅ `@venus` mention trigger (GitHub Actions); sessions are portable JSONL. ⏭ handoff through `venus serve` + sync |
 | 23 | Programmatic Agent SDKs | ✅ | Rust: `venus-code-core` (`venus_core::build` → `Agent::run`). Python: `venus_sdk` (`query`, `run`, `run_sync`). ⏭ TypeScript SDK |
 
+## v0.4: professional terminal experience (Tier 1) ✅
+* Full-screen interface (ratatui): markdown and syntax highlighting, collapsible tool output, coloured diffs, inline approvals with a diff preview, plan approval panel, command completion, history, mouse scrolling, classic fallback.
+* Status line with model, context %, live USD cost (built-in price table, overridable), branch, mode, sandbox; `/cost`, `/status`, `/copy`; `total_cost_usd` in JSON output.
+* `venus update` with checksum verification and a daily new-version notice.
+* `venus login / logout / auth` with OS keychain storage (0600-file fallback) and key verification.
+* First-run setup wizard (`venus setup`): provider, key, model, system check.
+
 ## Phase 2: richer local agent
 * **Streaming responses** (SSE for Anthropic and OpenAI) and extended thinking / reasoning-effort controls. Phase 1 receives each response whole and shows a spinner meanwhile.
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.
@@ -35,7 +42,7 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * **Native browser tool:** a headless Chromium driven over CDP (`chromiumoxide`) with `navigate`, `click`, `type`, `screenshot`, DOM snapshot and console/network logs, so the agent can check UI changes against a local dev server. It sits under a separate `Browser` permission kind with a domain allow-list.
 * **Computer use:** screenshots plus input events behind an explicit per-app approval.
 * **`venus daemon`:** cron-like scheduled jobs and watch triggers (file changes, CI status, a webhook) that run headless sessions and send notifications to Slack, email or desktop.
-* PDF/DOCX reading in `Read`, MCP OAuth, a native Windows sandbox (AppContainer / Job Objects), a cost table per model, and a plugin marketplace (`venus plugin install <git-url>` with pinned hashes).
+* PDF/DOCX reading in `Read`, MCP OAuth, a native Windows sandbox (AppContainer / Job Objects), and a plugin marketplace (`venus plugin install <git-url>` with pinned hashes).
 
 ## Phase 3: platform and surfaces
 * **`venus serve`:** a JSON-RPC-over-WebSocket/stdio app server exposing `session.create/resume`, `turn.start/interrupt`, an event stream and approval requests. This is the single integration point for:

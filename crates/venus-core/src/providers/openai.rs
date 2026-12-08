@@ -191,6 +191,10 @@ pub fn parse_response(v: &Value) -> Result<ModelResponse> {
     let usage = Usage {
         input_tokens: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
         output_tokens: v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
+        cache_read_tokens: v["usage"]["prompt_tokens_details"]["cached_tokens"]
+            .as_u64()
+            .unwrap_or(0),
+        cache_write_tokens: 0,
     };
     Ok(ModelResponse {
         content,

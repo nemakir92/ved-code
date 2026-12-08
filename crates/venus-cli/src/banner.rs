@@ -128,6 +128,34 @@ pub struct BannerInfo<'a> {
     pub has_instructions: bool,
 }
 
+/// Owned copy of the banner facts, so front-ends can keep it after the runtime is moved.
+#[derive(Clone, Debug)]
+pub struct OwnedBannerInfo {
+    pub version: String,
+    pub model: String,
+    pub mode: String,
+    pub sandbox: String,
+    pub cwd: std::path::PathBuf,
+    pub session: String,
+    pub resumed: usize,
+    pub has_instructions: bool,
+}
+
+impl OwnedBannerInfo {
+    pub fn borrow(&self) -> BannerInfo<'_> {
+        BannerInfo {
+            version: &self.version,
+            model: &self.model,
+            mode: &self.mode,
+            sandbox: &self.sandbox,
+            cwd: &self.cwd,
+            session: &self.session,
+            resumed: self.resumed,
+            has_instructions: self.has_instructions,
+        }
+    }
+}
+
 pub fn render(info: &BannerInfo) -> String {
     let mode = color_mode();
     let (b, d, r) = if mode == ColorMode::None {

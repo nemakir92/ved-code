@@ -236,6 +236,59 @@ class E2E(unittest.TestCase):
         ev = self.run_venus([[{"text": "first"}], [{"text": "second"}]], "-c")
         self.assertEqual(ev[-1]["result"], "second")
 
+    # ---- v0.4: secure key storage, cost reporting ----------------------------------------
+    def cli(self, *args, stdin=None, extra_env=None):
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_NO_KEYCHAIN": "1",
+               "VENUS_NO_UPDATE_CHECK": "1", **(extra_env or {})}
+        env.pop("FAKE_API_KEY", None)
+        return subprocess.run([BIN, *args], cwd=self.repo, env=env, capture_output=True, text=True,
+                              input=stdin if stdin is not None else "", timeout=60)
+
+    def test_login_stores_key_privately_and_agent_cannot_read_it(self):
+        # A provider nobody answers for: the key can't be verified, so a piped login saves it anyway.
+        self.settings({"model": "mock/m", "providers": {"fake": {
+            "kind": "openai", "base_url": "http://127.0.0.1:9/v1", "api_key_env": "FAKE_API_KEY"}}})
+        secret = "sk-test-" + "z" * 30 + "9Qa"
+        p = self.cli("login", "fake", stdin=secret + "\n")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertNotIn(secret, p.stderr + p.stdout)
+        cred = os.path.join(self.home, "credentials.json")
+        self.assertEqual(os.stat(cred).st_mode & 0o777, 0o600)
+        with open(cred) as f:
+            self.assertEqual(json.load(f)["fake"], secret)
+        st = self.cli("auth")
+        self.assertIn("fake", st.stdout)
+        self.assertIn("…z9Qa", st.stdout)
+        self.assertNotIn(secret, st.stdout)
+        # The agent can't read the credentials file, even in bypass mode.
+        ev = self.run_venus([[{"tool": "Read", "input": {"file_path": cred}},
+                              {"tool": "Bash", "input": {"command": "cat " + cred}}],
+                             [{"text": "x"}]], "--permission-mode", "bypass", "--dangerously-skip-sandbox")
+        blob = json.dumps(ev)
+        self.assertNotIn(secret, blob)
+        self.assertGreaterEqual(len(self.denials(ev)), 2, self.denials(ev))
+        # logout removes it
+        self.assertEqual(self.cli("logout", "fake").returncode, 0)
+        if os.path.exists(cred):
+            with open(cred) as f:
+                self.assertNotIn("fake", json.load(f))
+        self.assertIn("not set", self.cli("auth").stdout.split("fake", 1)[1].splitlines()[0])
+
+    def test_missing_key_points_to_login(self):
+        p = self.cli("-p", "hi", "-m", "anthropic/claude-sonnet-5-5", extra_env={"ANTHROPIC_API_KEY": ""})
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("venus login anthropic", p.stderr)
+
+    def test_json_result_reports_cost(self):
+        self.settings({"pricing": {"mock/m": {"input": 1.0, "output": 2.0}}})
+        sp = os.path.join(self.tmp, "s.json")
+        with open(sp, "w") as f:
+            json.dump([[{"text": "done"}]], f)
+        p = self.cli("-p", "task", "-m", "mock/m", "--output-format", "json", extra_env={"VENUS_MOCK_SCRIPT": sp})
+        res = json.loads(p.stdout.strip().splitlines()[-1])
+        self.assertIn("total_cost_usd", res)
+        self.assertIsNotNone(res["total_cost_usd"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -103,6 +103,7 @@ impl Provider for MockProvider {
             usage: Usage {
                 input_tokens: 10,
                 output_tokens: 5,
+                ..Default::default()
             },
         })
     }
