@@ -23,6 +23,10 @@ class SdkTest(unittest.TestCase):
                 [{"text": "changed it"}],
             ], f)
 
+
+    def read(self, rel):
+        with open(os.path.join(self.repo, rel)) as f:
+            return f.read()
     def opts(self, **kw):
         return VenusOptions(model="mock/m", cwd=self.repo, binary=BIN,
                              env={"VENUS_HOME": os.path.join(self.tmp, "home"), "VENUS_MOCK_SCRIPT": self.script}, **kw)
@@ -31,12 +35,12 @@ class SdkTest(unittest.TestCase):
         r = run_sync("change greeting", self.opts(permission_mode="accept-edits"))
         self.assertFalse(r.is_error)
         self.assertEqual(r.result, "changed it")
-        self.assertEqual(open(os.path.join(self.repo, "a.txt")).read(), "bye\n")
+        self.assertEqual(self.read("a.txt"), "bye\n")
         self.assertTrue(any(e["type"] == "tool_end" and e["name"] == "Edit" for e in r.events))
 
     def test_default_mode_denies_edit_headless(self):
         r = run_sync("change greeting", self.opts())
-        self.assertEqual(open(os.path.join(self.repo, "a.txt")).read(), "hello\n")
+        self.assertEqual(self.read("a.txt"), "hello\n")
         self.assertTrue(any(e["type"] == "permission_denied" for e in r.events))
 
     def test_streaming(self):

@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.7.1
+**Bug fix.**
+
+### Fixed
+- Agent teams: a teammate could miss a stop request that arrived while it was going idle and keep
+  waiting, so headless runs paused about 10 seconds at the end and reported that teammate as not
+  stopped. Waits now wake within 400 ms, and the change counter is read before the checks.
+- Headless and SDK runs now stop all teammates even when a lead turn fails.
+
 ## 0.7.0
 **Enterprise and open source (Tier 4).**
 - Managed settings: a machine-wide policy (`/etc/venus/managed-settings.json`, macOS and Windows

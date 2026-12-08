@@ -134,20 +134,15 @@ impl Team {
         self.state.lock().unwrap().generation
     }
 
-    /// Wait until anything in the team changes (or a short timeout, to be robust to races).
+    /// Wait until anything in the team changes, or at most 400 ms. Callers re-check their
+    /// conditions in a loop, so returning on the timeout keeps a missed wake-up from turning
+    /// into a hang.
     pub async fn wait_change(&self, since: u64) {
-        loop {
-            let n = self.changed.notified();
-            if self.generation() != since {
-                return;
-            }
-            if tokio::time::timeout(Duration::from_millis(400), n)
-                .await
-                .is_ok()
-            {
-                return;
-            }
+        let n = self.changed.notified();
+        if self.generation() != since {
+            return;
         }
+        let _ = tokio::time::timeout(Duration::from_millis(400), n).await;
     }
 
     // ---- members ---------------------------------------------------------------------
@@ -688,10 +683,12 @@ pub fn spawn_actor(
         loop {
             // Wait for work: mail, or (teammates) a task that can be claimed.
             let (content, read_only) = loop {
+                // Read the generation before checking anything, so a change that lands
+                // between the checks and the wait (such as a stop request) wakes us at once.
+                let gen = team.generation();
                 if !is_lead && team.should_stop(&name) {
                     break (vec![], false);
                 }
-                let gen = team.generation();
                 let mails = team.take_mail(&name);
                 if !mails.is_empty() {
                     if is_lead && !team.lead_may_auto_wake(&mails) {
@@ -778,14 +775,31 @@ pub async fn drive_until_quiet(
     team: &Arc<Team>,
     first_result: String,
 ) -> anyhow::Result<String> {
+    let res = drive_loop(agent, team, first_result).await;
+    // Always stop the teammates, even when a lead turn failed.
+    team.shutdown().await;
+    let mut last = res?;
+    // Deliver worktree reports etc. that arrived during shutdown.
+    let mails = team.take_mail(LEAD);
+    if !mails.is_empty() {
+        last = agent.run(mail_to_content(mails, LEAD)).await?;
+    }
+    Ok(last)
+}
+
+async fn drive_loop(
+    agent: &mut Agent,
+    team: &Arc<Team>,
+    first_result: String,
+) -> anyhow::Result<String> {
     let mut last = first_result;
     let mut wakes = 0;
     let mut stalled_sig: Option<String> = None;
     loop {
+        let gen = team.generation();
         if team.teammate_count() == 0 && !team.has_mail(LEAD) {
             break;
         }
-        let gen = team.generation();
         let mails = team.take_mail(LEAD);
         if !mails.is_empty() {
             wakes += 1;
@@ -814,12 +828,6 @@ pub async fn drive_until_quiet(
             }
         }
         team.wait_change(gen).await;
-    }
-    team.shutdown().await;
-    // Deliver worktree reports etc. that arrived during shutdown.
-    let mails = team.take_mail(LEAD);
-    if !mails.is_empty() {
-        last = agent.run(mail_to_content(mails, LEAD)).await?;
     }
     Ok(last)
 }
