@@ -714,6 +714,10 @@ pub fn trust_gate(cli: &crate::Cli, root: &Path) -> Result<bool> {
         return Ok(true);
     }
     let loaded = venus_core::config::load(root, false)?;
+    if cli.no_trust_prompt {
+        // Non-terminal front-ends (venus serve) ask through their own UI instead.
+        return Ok(loaded.project_trusted);
+    }
     let (Some(hash), false) = (&loaded.project_settings_hash, loaded.project_trusted) else {
         return Ok(loaded.project_trusted);
     };

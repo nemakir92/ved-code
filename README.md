@@ -2,7 +2,7 @@
 
 A secure, model-agnostic agentic coding harness, written in Rust. You bring the model (Anthropic, OpenAI, or any local or OpenAI-compatible server) and Venus Code supplies the agent loop, tools, permission system, sandbox, memory and extension points.
 
-Phase 1 is a CLI agent. Its core is a library (`venus-code-core`) with a surface-neutral event stream, so IDE, desktop, web and mobile front-ends can use the same engine later.
+It runs as a terminal app, a VS Code extension (through `venus serve`), scheduled background jobs (`venus daemon`) and disposable cloud containers (`venus cloud run`), all on one core library (`venus-code-core`) with a surface-neutral event stream.
 
 ```
 venus                                   # full-screen interactive session (first run walks you through setup)
@@ -184,6 +184,38 @@ Each task runs in a fresh git repo through a headless `venus` (bypass mode, sand
 ```
 
 `--swebench` takes SWE-bench instance rows (JSONL), clones each repository at its base commit, lets the agent fix the issue and writes `predictions.jsonl` for the official harness (`python -m swebench.harness.run_evaluation …`), which grades the patches in its own containers. For **Terminal-Bench 2.0**, `python/venus_sdk/harbor_agent.py` plugs Venus into the Harbor runner: `harbor run -d terminal-bench@2.0 --agent-import-path venus_sdk.harbor_agent:VenusAgent -m anthropic/claude-sonnet-5-5`.
+
+## Editors and other front-ends: `venus serve`
+
+`venus serve` is the app server for every surface: `--stdio` for editor extensions, or a WebSocket on `127.0.0.1` that requires the token from `~/.venus/serve.json` and refuses browser origins you haven't allowed. It speaks JSON-RPC. You can create sessions, send messages and commands, stream events, interrupt agents, and answer approvals, plan reviews and confirmations. The full protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+
+**VS Code extension** (`editors/vscode`): a Venus panel in the activity bar with streaming replies, tool cards, todo lists and teammates. Approvals show the diff inline and can open it in an editor tab; plan review has the same three choices as the terminal. *Ask about selection* (`Ctrl+Alt+A`) sends the selected code with your question, and the status bar shows cost and context. Install the `.vsix` from the release with *Extensions: Install from VSIX…*, or build it with `cd editors/vscode && npm ci && npm run package`. The extension runs `venus serve --stdio` in your workspace, so it uses the same settings, keys, sandbox and permission rules as the terminal.
+
+## Background jobs: `venus daemon`
+
+```bash
+venus daemon add ci-watch --every 30m --prompt "Check CI on my open PRs (gh pr checks) and summarise failures" \
+    --allow "Bash(gh pr:*)" --notify-on change --notify-webhook https://hooks.slack.com/services/…
+venus daemon add deps --cron "0 9 * * 1" --mode accept-edits --allow "Bash(npm outdated:*)" \
+    --prompt "Update minor dependency versions, run the tests, and summarise" --notify-desktop
+venus daemon list            # schedule, next run, last result
+venus daemon run ci-watch    # run now
+venus daemon logs ci-watch   # recent results
+venus daemon start           # run the scheduler (or: venus daemon install, for systemd / launchd)
+```
+
+Jobs run headless on an interval (`--every 30m|2h|1d`) or a cron line in local time. Nobody is around to approve anything, so jobs are **read-only (plan mode) by default**: anything else needs `--mode` plus `--allow` rules, and the sandbox still applies. Results are logged in `~/.venus/daemon/runs/`. Notifications can go to a Slack, Discord or Teams webhook, to a desktop notification, or to any command (which gets `VENUS_JOB`, `VENUS_STATUS` and `VENUS_RESULT`), and can fire `always`, on `failure`, or on `change` (when the result differs from the last run).
+
+## Cloud delegation: `venus cloud run`
+
+```bash
+venus cloud run "Upgrade the logging library and fix whatever breaks" --image node:22
+venus cloud run "Add pagination to /api/orders with tests" --pr     # push + open a pull request
+```
+
+The task runs in a disposable Docker or Podman container (local, or remote via `DOCKER_HOST`) with a fresh clone of your repository. That clone has your HEAD plus uncommitted tracked changes. The agent works there in bypass mode; the container is the sandbox. Its work comes back as the branch `venus/cloud-<id>` in your repository, optionally pushed as a pull request through `gh`. The transcript and result are saved in `~/.venus/cloud/<id>/`.
+
+**Your API keys never enter the container.** Model calls go through a proxy on your machine that accepts only a per-run token, allows only the provider's completion endpoint, adds your real key on the way out and stops after `--max-requests` calls. Use an image that has git and your project's toolchain (the default is `buildpack-deps:bookworm`). On macOS, pass `--venus-binary` with a Linux build from the release.
 
 ## Agent teams
 

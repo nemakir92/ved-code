@@ -488,6 +488,303 @@ class E2E(unittest.TestCase):
                            env={**os.environ, "VENUS_HOME": self.home}, capture_output=True, text=True, timeout=120)
         self.assertEqual(p.returncode, 0, p.stderr)
 
+    # ---- v0.6: venus serve -------------------------------------------------------------------------
+    class Rpc:
+        """Minimal JSON-RPC client for `venus serve --stdio`."""
+        def __init__(self, env, cwd):
+            self.p = subprocess.Popen([BIN, "serve", "--stdio"], cwd=cwd, env=env, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            self.n = 0
+            self.backlog = []
+            import queue
+            self.q = queue.Queue()
+
+            def pump():
+                for line in self.p.stdout:
+                    self.q.put(line)
+                self.q.put(None)
+            threading.Thread(target=pump, daemon=True).start()
+
+        def send(self, method, params=None, notify=False):
+            msg = {"jsonrpc": "2.0", "method": method, "params": params or {}}
+            if not notify:
+                self.n += 1
+                msg["id"] = self.n
+            self.p.stdin.write(json.dumps(msg) + "\n")
+            self.p.stdin.flush()
+            return msg.get("id")
+
+        def read(self):
+            if self.backlog:
+                return self.backlog.pop(0)
+            import queue
+            try:
+                line = self.q.get(timeout=30)
+            except queue.Empty:
+                raise AssertionError("no message from the server within 30s")
+            if not line:
+                raise RuntimeError("server exited")
+            return json.loads(line)
+
+        def call(self, method, params=None):
+            i = self.send(method, params)
+            skipped = []
+            while True:
+                m = self.read()
+                if m.get("id") == i:
+                    self.backlog = skipped + self.backlog
+                    if "error" in m:
+                        raise RuntimeError(m["error"]["message"])
+                    return m["result"]
+                skipped.append(m)
+
+        def until(self, pred, limit=500):
+            seen = []
+            for _ in range(limit):
+                m = self.read()
+                seen.append(m)
+                if pred(m):
+                    return m, seen
+            raise AssertionError("condition never met")
+
+        def close(self):
+            try:
+                self.call("shutdown")
+            except Exception:
+                pass
+            try:
+                self.p.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                raise
+
+    def test_serve_stdio_session_with_approval(self):
+        script = os.path.join(self.tmp, "s.json")
+        with open(script, "w") as f:
+            json.dump([[{"text": "reading"}, {"tool": "Read", "input": {"file_path": "calc.py"}}],
+                       [{"tool": "Edit", "input": {"file_path": "calc.py", "old_string": "a - b", "new_string": "a + b"}}],
+                       [{"text": "fixed it"}]], f)
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_MOCK_SCRIPT": script, "VENUS_NO_KEYCHAIN": "1"}
+        rpc = self.Rpc(env, self.repo)
+        try:
+            info = rpc.call("initialize", {"clientInfo": {"name": "test"}})
+            self.assertEqual(info["protocolVersion"], 1)
+            s = rpc.call("session/create", {"cwd": self.repo, "model": "mock/m"})
+            sid = s["sessionId"]
+            self.assertEqual(s["model"], "mock/m")
+            rpc.call("session/send", {"sessionId": sid, "text": "fix add"})
+            req, seen = rpc.until(lambda m: m.get("method") == "approval/request")
+            self.assertEqual(req["params"]["tool"], "Edit")
+            self.assertIn("+    return a + b", req["params"]["preview"])
+            rpc.call("approval/respond", {"requestId": req["params"]["requestId"], "decision": "once"})
+            done, seen2 = rpc.until(lambda m: m.get("method") == "session/event" and m["params"]["event"]["type"] == "done")
+            self.assertEqual(done["params"]["event"]["result"], "fixed it")
+            self.assertIn("return a + b", self.read("calc.py"))
+            types = [m["params"]["event"]["type"] for m in seen + seen2 if m.get("method") == "session/event"]
+            self.assertIn("text_delta", types)
+            st = rpc.call("session/status", {"sessionId": sid})
+            self.assertGreater(st["usage"]["output_tokens"], 0)
+            # slash commands report through session/output
+            rpc.call("session/send", {"sessionId": sid, "text": "/cost"})
+            out, _ = rpc.until(lambda m: m.get("method") == "session/output")
+            self.assertIn("Session cost", out["params"]["text"])
+            self.assertNotIn("\x1b[", out["params"]["text"])
+            h = rpc.call("session/history", {"sessionId": sid})
+            self.assertGreaterEqual(len(h["messages"]), 4)
+            lst = rpc.call("session/list", {"cwd": self.repo})
+            self.assertTrue(any(x["sessionId"] == sid for x in lst["sessions"]))
+            with self.assertRaises(RuntimeError):
+                rpc.call("nope/method")
+            self.assertTrue(rpc.call("session/close", {"sessionId": sid})["closed"])
+        finally:
+            rpc.close()
+
+    def test_serve_denial_feedback_and_untrusted_project(self):
+        os.makedirs(os.path.join(self.repo, ".venus"), exist_ok=True)
+        with open(os.path.join(self.repo, ".venus", "settings.json"), "w") as f:
+            json.dump({"permissions": {"allow": ["Bash"]}}, f)
+        script = os.path.join(self.tmp, "s.json")
+        with open(script, "w") as f:
+            json.dump([[{"tool": "Bash", "input": {"command": "touch made.txt"}}], [{"text": "ok"}]], f)
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_MOCK_SCRIPT": script, "VENUS_NO_KEYCHAIN": "1"}
+        rpc = self.Rpc(env, self.repo)
+        try:
+            s = rpc.call("session/create", {"cwd": self.repo, "model": "mock/m"})
+            self.assertTrue(s["projectSettingsUntrusted"])  # allow rule ignored, so Bash asks
+            rpc.call("session/send", {"sessionId": s["sessionId"], "text": "go"})
+            req, _ = rpc.until(lambda m: m.get("method") == "approval/request")
+            rpc.call("approval/respond", {"requestId": req["params"]["requestId"], "decision": "deny", "feedback": "use Write"})
+            _, seen = rpc.until(lambda m: m.get("method") == "session/event" and m["params"]["event"]["type"] == "done")
+            self.assertTrue(any(m["params"]["event"]["type"] == "permission_denied" for m in seen if m.get("method") == "session/event"))
+            self.assertFalse(os.path.exists(os.path.join(self.repo, "made.txt")))
+            h = rpc.call("session/history", {"sessionId": s["sessionId"]})
+            self.assertIn("use Write", json.dumps(h))
+        finally:
+            rpc.close()
+
+    def test_serve_websocket_requires_token_and_rejects_web_origins(self):
+        import base64, socket, time
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_NO_KEYCHAIN": "1"}
+        p = subprocess.Popen([BIN, "serve", "--port", "0"], cwd=self.repo, env=env, stderr=subprocess.PIPE,
+                             stdout=subprocess.DEVNULL, text=True)
+        self.addCleanup(p.kill)
+        info_path = os.path.join(self.home, "serve.json")
+        for _ in range(100):
+            if os.path.exists(info_path):
+                break
+            time.sleep(0.05)
+        with open(info_path) as f:
+            info = json.load(f)
+        self.assertEqual(os.stat(info_path).st_mode & 0o777, 0o600)
+
+        def handshake(path, extra=""):
+            s = socket.create_connection(("127.0.0.1", info["port"]), timeout=5)
+            key = base64.b64encode(os.urandom(16)).decode()
+            s.sendall((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{extra}\r\n").encode())
+            resp = b""
+            while b"\r\n\r\n" not in resp:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                resp += chunk
+            return s, resp.split(b"\r\n")[0].decode()
+
+        _, status = handshake("/")
+        self.assertIn("401", status)
+        _, status = handshake("/?token=" + info["token"], "Origin: https://evil.example\r\n")
+        self.assertIn("403", status)
+        s, status = handshake("/?token=" + info["token"])
+        self.assertIn("101", status)
+        payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}).encode()
+        mask = os.urandom(4)
+        frame = bytes([0x81, 0x80 | len(payload)]) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        s.sendall(frame)
+        hdr = s.recv(2)
+        n = hdr[1] & 0x7F
+        if n == 126:
+            n = int.from_bytes(s.recv(2), "big")
+        data = b""
+        while len(data) < n:
+            data += s.recv(n - len(data))
+        self.assertEqual(json.loads(data)["result"]["protocolVersion"], 1)
+
+    # ---- v0.6: venus daemon --------------------------------------------------------------------------
+    def test_daemon_jobs_run_log_and_notify(self):
+        import time
+        got = {}
+
+        class Hook(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                got["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.send_response(200)
+                self.end_headers()
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        script = os.path.join(self.tmp, "s.json")
+        with open(script, "w") as f:
+            json.dump([[{"text": "2 PRs failing: #12 lint, #15 tests"}]], f)
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_MOCK_SCRIPT": script, "VENUS_NO_KEYCHAIN": "1"}
+        marker = os.path.join(self.tmp, "notified.txt")
+        add = subprocess.run([BIN, "-m", "mock/m", "daemon", "add", "ci-watch", "--every", "30m", "--prompt", "check CI",
+                              "--dir", self.repo, "--notify-webhook", f"http://127.0.0.1:{srv.server_address[1]}/hook",
+                              "--notify-command", f'printf "%s|%s" "$VENUS_JOB" "$VENUS_STATUS" > {marker}'],
+                             env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(add.returncode, 0, add.stderr)
+        jobs_file = os.path.join(self.home, "daemon", "jobs.json")
+        self.assertEqual(os.stat(jobs_file).st_mode & 0o777, 0o600)
+        with open(jobs_file) as f:
+            job = json.load(f)[0]
+        self.assertEqual(job["permission_mode"], "plan")  # unattended jobs are read-only by default
+        run = subprocess.run([BIN, "daemon", "run", "ci-watch"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("2 PRs failing", run.stdout)
+        self.assertIn("2 PRs failing", got["body"]["text"])
+        with open(marker) as f:
+            self.assertEqual(f.read(), "ci-watch|ok")
+        logs = subprocess.run([BIN, "daemon", "logs", "ci-watch"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertIn("2 PRs failing", logs.stdout)
+        # The scheduler picks up a job it has never run straight away.
+        os.remove(marker)
+        d = subprocess.Popen([BIN, "daemon", "start"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(d.kill)
+        for _ in range(120):
+            if os.path.exists(marker):
+                break
+            time.sleep(0.25)
+        self.assertTrue(os.path.exists(marker), "scheduler did not run the job")
+        again = subprocess.run([BIN, "daemon", "start"], env=env, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(again.returncode, 0)
+        self.assertIn("already running", again.stderr)
+
+    # ---- v0.6: cloud delegation (needs Docker and a local image with git) ------------------------
+    @unittest.skipUnless(shutil.which("docker") and subprocess.run(["docker", "image", "inspect", os.environ.get("VENUS_CLOUD_TEST_IMAGE", "venus-test-base")],
+                         capture_output=True).returncode == 0, "docker or test image not available")
+    def test_cloud_run_returns_branch_and_keeps_key_out_of_container(self):
+        state = {"calls": 0, "keys": set()}
+
+        class Upstream(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                state["calls"] += 1
+                state["keys"].add(self.headers.get("x-api-key"))
+                n_assist = sum(1 for m in body["messages"] if m["role"] == "assistant")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+
+                def send(o):
+                    self.wfile.write(("data: " + json.dumps(o) + "\n\n").encode())
+                send({"type": "message_start", "message": {"usage": {"input_tokens": 5, "output_tokens": 1}}})
+                if n_assist == 0:
+                    send({"type": "content_block_start", "index": 0, "content_block": {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}}})
+                    probe = ("printf 'hello from cloud\\n' > hello.txt; s=REAL_; s=${s}SECRET_VALUE; "
+                             "for f in /proc/[0-9]*/environ; do cat \"$f\" 2>/dev/null; done | tr '\\0' '\\n' > /tmp/allenv; "
+                             "env >> /tmp/allenv; while IFS= read -r l; do case \"$l\" in *\"$s\"*) echo LEAK;; esac; done < /tmp/allenv; echo checked")
+                    cmd = json.dumps({"command": probe})
+                    send({"type": "content_block_delta", "index": 0, "delta": {"type": "input_json_delta", "partial_json": cmd}})
+                    send({"type": "content_block_stop", "index": 0})
+                    send({"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 3}})
+                else:
+                    send({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}})
+                    send({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Added hello.txt"}})
+                    send({"type": "content_block_stop", "index": 0})
+                    send({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 3}})
+                send({"type": "message_stop"})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.shutdown)
+        self.settings({"providers": {"up": {"kind": "anthropic", "base_url": f"http://127.0.0.1:{srv.server_address[1]}", "api_key_env": "UP_KEY"}}})
+        env = {**os.environ, "VENUS_HOME": self.home, "VENUS_NO_KEYCHAIN": "1", "UP_KEY": "REAL_SECRET_VALUE"}
+        p = subprocess.run([BIN, "-m", "up/some-model", "cloud", "run", "add a hello file",
+                            "--image", os.environ.get("VENUS_CLOUD_TEST_IMAGE", "venus-test-base")],
+                           cwd=self.repo, env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(p.returncode, 0, p.stderr + p.stdout)
+        self.assertIn("Added hello.txt", p.stdout)
+        self.assertEqual(state["keys"], {"REAL_SECRET_VALUE"})  # the proxy added the real key
+        branches = subprocess.run(["git", "branch", "--list", "venus/cloud-*"], cwd=self.repo, capture_output=True, text=True).stdout.split()
+        self.assertEqual(len(branches), 1, branches)
+        content = subprocess.run(["git", "show", f"{branches[-1]}:hello.txt"], cwd=self.repo, capture_output=True, text=True).stdout
+        self.assertEqual(content, "hello from cloud\n")
+        # the real key never appeared inside the container
+        runs = os.listdir(os.path.join(self.home, "cloud"))
+        with open(os.path.join(self.home, "cloud", runs[0], "transcript.jsonl")) as f:
+            transcript = f.read()
+        self.assertNotIn("REAL_SECRET_VALUE", transcript)
+        out = [json.loads(l) for l in transcript.splitlines() if '"tool_end"' in l][0]["output"]
+        self.assertIn("checked", out)
+        self.assertNotIn("LEAK", out)
+        leftover = subprocess.run(["docker", "ps", "-a", "--filter", "name=venus-cloud-", "-q"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(leftover, "")
+
 
 if __name__ == "__main__":
     unittest.main()

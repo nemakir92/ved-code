@@ -1,9 +1,12 @@
 //! `venus` — the Venus Code command-line interface.
 
 mod banner;
+mod cloud;
+mod daemon;
 mod eval;
 mod login;
 mod repl;
+mod serve;
 mod session;
 mod term;
 mod tracker;
@@ -96,8 +99,97 @@ struct Cli {
     /// Don't save this session to disk (used by `venus eval`)
     #[arg(long, hide = true)]
     no_session_persistence: bool,
+    /// Never ask on the terminal whether to trust project settings (used by `venus serve`)
+    #[arg(long, hide = true)]
+    no_trust_prompt: bool,
     #[command(subcommand)]
     cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand, Debug)]
+enum CloudCmd {
+    /// Run a task in a disposable container; the result comes back as a branch
+    Run {
+        task: String,
+        /// Repository (default: the current one)
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        /// Container image with git and your toolchain (default: buildpack-deps:bookworm)
+        #[arg(long)]
+        image: Option<String>,
+        /// docker or podman (default: whichever is installed)
+        #[arg(long)]
+        engine: Option<String>,
+        /// Push the branch and open a pull request with gh
+        #[arg(long)]
+        pr: bool,
+        /// Keep the container afterwards (for debugging)
+        #[arg(long)]
+        keep: bool,
+        #[arg(long, default_value_t = 100)]
+        max_turns: usize,
+        /// Most model requests the run may make
+        #[arg(long, default_value_t = 400)]
+        max_requests: u64,
+        /// A Linux venus binary to run in the container (needed on macOS hosts)
+        #[arg(long)]
+        venus_binary: Option<PathBuf>,
+    },
+    /// Push a branch from an earlier cloud run and open a pull request
+    Pr { branch: String },
+}
+
+#[derive(Subcommand, Debug)]
+enum DaemonCmd {
+    /// Add (or replace) a job
+    Add {
+        name: String,
+        #[arg(long)]
+        prompt: String,
+        /// Interval: 30m, 2h, 1d
+        #[arg(long)]
+        every: Option<String>,
+        /// Cron line in local time: "0 9 * * 1-5"
+        #[arg(long)]
+        cron: Option<String>,
+        /// Project directory (default: current)
+        #[arg(long = "dir")]
+        dir: Option<PathBuf>,
+        /// plan (read-only, default) | default | accept-edits | bypass
+        #[arg(long, default_value = "plan")]
+        mode: String,
+        /// Allow rules for unattended runs, e.g. "Bash(gh pr list:*)"
+        #[arg(long = "allow")]
+        allow: Vec<String>,
+        /// always | failure | change | never
+        #[arg(long = "notify-on", default_value = "always")]
+        notify_on: String,
+        /// Slack / Discord / Teams incoming-webhook URL
+        #[arg(long = "notify-webhook")]
+        notify_webhook: Option<String>,
+        /// Desktop notification (notify-send / macOS)
+        #[arg(long = "notify-desktop")]
+        notify_desktop: bool,
+        /// Command to run (gets VENUS_JOB, VENUS_STATUS, VENUS_RESULT)
+        #[arg(long = "notify-command")]
+        notify_command: Option<String>,
+    },
+    /// List jobs, their schedule and last result
+    List,
+    /// Remove a job
+    Remove { name: String },
+    /// Run a job now, in the foreground
+    Run { name: String },
+    /// Show recent results
+    Logs {
+        name: Option<String>,
+        #[arg(short, default_value_t = 5)]
+        n: usize,
+    },
+    /// Run the scheduler in the foreground
+    Start,
+    /// Install as a background service (systemd user unit / launchd agent)
+    Install,
 }
 
 #[derive(Subcommand, Debug)]
@@ -159,6 +251,28 @@ enum Cmd {
         /// Apply each task's reference solution instead of running the agent (validates a suite)
         #[arg(long)]
         oracle: bool,
+    },
+    /// App server for editors and other front-ends (JSON-RPC over stdio or a local WebSocket)
+    Serve {
+        /// Speak JSON-RPC on stdin/stdout (for editor extensions)
+        #[arg(long)]
+        stdio: bool,
+        /// WebSocket port on 127.0.0.1 (0 = any free port)
+        #[arg(long, default_value_t = 0)]
+        port: u16,
+        /// Browser origins allowed to connect (e.g. tauri://localhost)
+        #[arg(long = "allow-origin")]
+        allow_origin: Vec<String>,
+    },
+    /// Delegate a task to a disposable container (result: a branch or pull request)
+    Cloud {
+        #[command(subcommand)]
+        cmd: CloudCmd,
+    },
+    /// Scheduled background jobs with notifications
+    Daemon {
+        #[command(subcommand)]
+        cmd: DaemonCmd,
     },
     /// Re-run a headless prompt on an interval (monitoring / babysitting loops)
     Loop {
@@ -538,6 +652,85 @@ async fn real_main(cli: Cli) -> Result<i32> {
             return match swebench {
                 Some(p) => eval::swebench(p, *limit, opts).await,
                 None => eval::run(suite.as_deref().unwrap_or("smoke"), opts).await,
+            };
+        }
+        Some(Cmd::Serve {
+            stdio,
+            port,
+            allow_origin,
+        }) => {
+            return if *stdio {
+                serve::run_stdio().await
+            } else {
+                serve::run_ws(*port, allow_origin.clone()).await
+            };
+        }
+        Some(Cmd::Cloud { cmd }) => {
+            return match cmd {
+                CloudCmd::Run {
+                    task,
+                    repo,
+                    image,
+                    engine,
+                    pr,
+                    keep,
+                    max_turns,
+                    max_requests,
+                    venus_binary,
+                } => {
+                    cloud::run_cloud(cloud::Opts {
+                        task: task.clone(),
+                        repo: repo.clone(),
+                        model: cli.model.clone(),
+                        image: image.clone(),
+                        engine: engine.clone(),
+                        pr: *pr,
+                        keep: *keep,
+                        max_turns: *max_turns,
+                        max_requests: *max_requests,
+                        venus_binary: venus_binary.clone(),
+                    })
+                    .await
+                }
+                CloudCmd::Pr { branch } => cloud::pr(branch).await,
+            };
+        }
+        Some(Cmd::Daemon { cmd }) => {
+            return match cmd {
+                DaemonCmd::Add {
+                    name,
+                    prompt,
+                    every,
+                    cron,
+                    dir,
+                    mode,
+                    allow,
+                    notify_on,
+                    notify_webhook,
+                    notify_desktop,
+                    notify_command,
+                } => daemon::add(
+                    name,
+                    prompt,
+                    every.as_deref(),
+                    cron.as_deref(),
+                    dir.clone(),
+                    cli.model.clone(),
+                    mode,
+                    allow.clone(),
+                    daemon::Notify {
+                        on: notify_on.clone(),
+                        webhook: notify_webhook.clone(),
+                        desktop: *notify_desktop,
+                        command: notify_command.clone(),
+                    },
+                ),
+                DaemonCmd::List => daemon::list(),
+                DaemonCmd::Remove { name } => daemon::remove(name),
+                DaemonCmd::Run { name } => daemon::run_now(name).await,
+                DaemonCmd::Logs { name, n } => daemon::logs(name.as_deref(), *n),
+                DaemonCmd::Start => daemon::start().await,
+                DaemonCmd::Install => daemon::install(),
             };
         }
         Some(Cmd::Login { provider }) => return login::login(provider.clone()).await,

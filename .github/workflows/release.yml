@@ -64,12 +64,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist, merge-multiple: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: VS Code extension
+        run: |
+          cd editors/vscode && npm ci --no-audit --no-fund && npm run compile
+          npx vsce package --no-dependencies -o ../../dist/venus-code-vscode.vsix
+          cd ../../dist && sha256sum venus-code-vscode.vsix > venus-code-vscode.vsix.sha256
       - name: Combined checksums
         run: cd dist && cat *.sha256 > SHA256SUMS && ls -la
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.tar.gz
+            dist/*.vsix
             dist/*.sha256
             dist/SHA256SUMS
             install.sh

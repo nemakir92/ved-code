@@ -1,0 +1,60 @@
+{
+  "name": "venus-code",
+  "displayName": "Venus Code",
+  "description": "Secure, model-agnostic coding agent in your editor: chat, streaming replies, diff approvals, plan review and agent teams.",
+  "version": "0.6.0",
+  "publisher": "nemakir92",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/nemakir92/venus-code" },
+  "engines": { "vscode": "^1.90.0" },
+  "categories": ["AI", "Programming Languages", "Other"],
+  "icon": "media/icon.png",
+  "main": "./out/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "venus", "title": "Venus Code", "icon": "media/venus.svg" }]
+    },
+    "views": {
+      "venus": [{ "type": "webview", "id": "venus.chat", "name": "Chat" }]
+    },
+    "commands": [
+      { "command": "venus.openChat", "title": "Venus: Open Chat" },
+      { "command": "venus.askSelection", "title": "Venus: Ask About Selection" },
+      { "command": "venus.newSession", "title": "Venus: New Session" },
+      { "command": "venus.interrupt", "title": "Venus: Interrupt" },
+      { "command": "venus.setMode", "title": "Venus: Set Permission Mode" },
+      { "command": "venus.showLog", "title": "Venus: Show Server Log" }
+    ],
+    "keybindings": [
+      { "command": "venus.openChat", "key": "ctrl+alt+v", "mac": "cmd+alt+v" },
+      { "command": "venus.askSelection", "key": "ctrl+alt+a", "mac": "cmd+alt+a", "when": "editorHasSelection" }
+    ],
+    "menus": {
+      "editor/context": [{ "command": "venus.askSelection", "when": "editorHasSelection", "group": "navigation@90" }]
+    },
+    "configuration": {
+      "title": "Venus Code",
+      "properties": {
+        "venus.path": { "type": "string", "default": "venus", "description": "Path to the venus binary." },
+        "venus.model": { "type": "string", "default": "", "description": "Model as provider/model (empty = your settings.json default)." },
+        "venus.permissionMode": {
+          "type": "string", "enum": ["default", "accept-edits", "plan"], "default": "default",
+          "description": "Start sessions in this mode. Bypass is deliberately not offered here."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "node out/test/rpc.test.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.6.0"
+  }
+}

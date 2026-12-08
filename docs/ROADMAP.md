@@ -17,14 +17,14 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 | 11 | Deterministic lifecycle hooks and custom rules | ✅ | 7 hook events, exit-2 blocking, JSON decisions, permission rules |
 | 12 | Isolated subagents and parallel orchestration | ✅ | `Task` subagents (parallel, bounded depth) **plus agent teams**: long-lived teammates, a shared task board with dependencies, inter-agent messaging, automatic lead wake-ups, `/agent` switching and `/team` |
 | 13 | Git worktree isolation for parallel runs | ✅ | `Task` with `isolation: "worktree"`, `venus -w <name>`; auto-cleanup when nothing changed |
-| 14 | Isolated cloud task delegation | ⏭ Phase 3 | See design below |
+| 14 | Isolated cloud task delegation | ✅ | `venus cloud run` (Docker/Podman, key-injecting proxy, branch / PR). ⏭ hosted runners |
 | 15 | Model Context Protocol integrations | ✅ | stdio + Streamable HTTP, paginated tool listing, image results. ⏭ OAuth, resources, prompts |
 | 16 | Built-in browser, UI inspection, computer-use verification | 🟡 | Today: Playwright MCP server (`examples/settings.example.json`) + `Read` on screenshots. ⏭ Phase 2 native browser tool |
 | 17 | Multimodal image input, asset generation, document creation | 🟡 | ✅ image input (`--image`, `@img.png`, `Read`). Asset and document generation via skills/MCP today. ⏭ native PDF reading, image-generation provider |
 | 18 | Voice-driven coding and steering | ⏭ Phase 2 | See design below |
-| 19 | Scheduled background automations and monitoring loops | 🟡 | `venus loop --every N`, CI `schedule:` examples. ⏭ `venus daemon` with a job store |
+| 19 | Scheduled background automations and monitoring loops | ✅ | `venus daemon` (cron/interval jobs, logs, Slack/desktop/command notifications, service install), `venus loop`, CI `schedule:` examples |
 | 20 | Headless CI/CD integration | ✅ | `-p`, JSON / stream-JSON output, exit codes; GitHub Actions and GitLab CI examples |
-| 21 | Cross-surface support (CLI, IDE, desktop, web, mobile) | 🟡 | CLI ✅. The core emits a surface-neutral `AgentEvent` stream and takes a pluggable `Approver`, which is the contract other surfaces build on. ⏭ `venus serve` |
+| 21 | Cross-surface support (CLI, IDE, desktop, web, mobile) | 🟡 | CLI ✅, VS Code ✅, `venus serve` app server ✅ (stdio + WebSocket). ⏭ JetBrains, desktop and web apps on the same protocol |
 | 22 | Cross-device session handoff and chat triggers | 🟡 | ✅ `@venus` mention trigger (GitHub Actions); sessions are portable JSONL. ⏭ handoff through `venus serve` + sync |
 | 23 | Programmatic Agent SDKs | ✅ | Rust: `venus-code-core` (`venus_core::build` → `Agent::run`). Python: `venus_sdk` (`query`, `run`, `run_sync`). ⏭ TypeScript SDK |
 
@@ -41,6 +41,12 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * **Patch edits + check loop**: atomic multi-file `ApplyPatch` (envelope and unified-diff formats), `checks` that run after edits and feed failures back.
 * **Context tuning**: tool-schema cache breakpoint, OpenAI `prompt_cache_key`, staged compaction using exact token counts, working set kept across summaries, small-model routing for summaries and `model: small` subagents.
 * **Streaming** replies over SSE with mid-stream recovery.
+
+## v0.6: reach — IDE, background, cloud (Tier 3) ✅
+* `venus serve`: JSON-RPC app server over stdio and an authenticated localhost WebSocket ([protocol](PROTOCOL.md)).
+* VS Code extension (`editors/vscode`): chat panel, streaming, diff approvals, plan review, ask-about-selection, status bar cost.
+* `venus daemon`: interval/cron jobs, run logs, webhook/desktop/command notifications, systemd/launchd install.
+* `venus cloud run`: disposable Docker/Podman containers, key-injecting proxy (keys never in the container), result as a branch or PR.
 
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). Next: extended thinking / reasoning-effort controls.
