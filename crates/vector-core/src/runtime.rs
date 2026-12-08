@@ -77,6 +77,7 @@ pub struct Runtime {
     pub mcp_clients: Vec<Arc<McpClient>>,
     pub worktree: Option<worktree::Worktree>,
     pub needs_trust: Option<String>,
+    pub team: Arc<crate::team::Team>,
 }
 
 /// Builds subagents on demand for the Task tool.
@@ -90,17 +91,43 @@ struct SubagentFactory {
     providers: Mutex<HashMap<String, (Arc<dyn Provider>, String)>>,
 }
 
-#[async_trait]
-impl SubagentRunner for SubagentFactory {
-    async fn run_subagent(
+const SUBAGENT_ROLE: &str = "You are a subagent. Complete the delegated task autonomously and end with a concise, complete report of findings/changes — the parent only sees your final message.";
+
+fn teammate_role(name: &str) -> String {
+    format!(
+        "You are `{name}`, a long-lived teammate in an agent team led by `main`. You run in parallel with other teammates and keep your \
+context between turns.\n\
+- Your first message is your brief from main. Messages from others arrive as <team_message from=\"...\"> blocks — they may arrive \
+mid-task; take them into account.\n\
+- Work the shared board: TeamBoard to look, TeamTaskClaim before starting a task, TeamTaskUpdate to done (concise result: what \
+changed, where, how verified) or blocked (why). Finishing a task notifies its creator automatically.\n\
+- Use SendMessage to ask or tell specific teammates things (e.g. an API contract), or `main` for decisions/questions. Keep messages short.\n\
+- Stay in your lane: don't edit files another teammate owns without coordinating. Verify your work (build/tests) before marking done.\n\
+- When you have nothing left to do, just end your turn; you'll be woken when there is new mail or a task for you. Don't poll or wait."
+    )
+}
+
+impl SubagentFactory {
+    fn provider_for(&self, spec: &str) -> Result<(Arc<dyn Provider>, String)> {
+        let mut cache = self.providers.lock().unwrap();
+        if let Some(p) = cache.get(spec) {
+            return Ok(p.clone());
+        }
+        let p = providers::build(&self.settings, spec)?;
+        cache.insert(spec.to_string(), p.clone());
+        Ok(p)
+    }
+
+    /// Shared construction for one-shot subagents and long-lived teammates.
+    fn prepare(
         &self,
-        agent_type: Option<String>,
-        description: String,
-        prompt_text: String,
+        agent_type: &Option<String>,
+        label: String,
         use_worktree: bool,
         parent: &ToolCtx,
-    ) -> Result<String> {
-        let def = match &agent_type {
+        teammate: bool,
+    ) -> Result<(Agent, Option<worktree::Worktree>)> {
+        let def = match agent_type {
             Some(t) => Some(
                 self.extensions
                     .agents
@@ -115,52 +142,62 @@ impl SubagentRunner for SubagentFactory {
             .as_ref()
             .and_then(|d| d.model.clone())
             .unwrap_or_else(|| self.parent_spec.clone());
-        let (provider, model) = {
-            let mut cache = self.providers.lock().unwrap();
-            if let Some(p) = cache.get(&spec) {
-                p.clone()
-            } else {
-                let p = providers::build(&self.settings, &spec)?;
-                cache.insert(spec.clone(), p.clone());
-                p
-            }
-        };
-        // Tool set: definition's allow-list, never Task below depth 1 (bounded recursion).
+        let (provider, model) = self.provider_for(&spec)?;
+        let team_tools: Vec<&str> = vec![
+            "SpawnTeammate",
+            "StopTeammate",
+            "SendMessage",
+            "TeamBoard",
+            "TeamTaskCreate",
+            "TeamTaskClaim",
+            "TeamTaskUpdate",
+        ];
         let tools: Vec<Arc<dyn Tool>> = self
             .all_tools
             .iter()
-            .filter(|t| t.name() != "Task" || parent.depth + 1 < 2)
             .filter(|t| t.name() != "ExitPlanMode")
+            // bounded recursion: subagents/teammates don't spawn further Task subagents
+            .filter(|t| t.name() != "Task" || parent.depth + 1 < 2)
+            .filter(|t| {
+                let n = t.name();
+                if teammate {
+                    !crate::tools::team::LEAD_ONLY.contains(&n.as_str())
+                } else {
+                    !team_tools.contains(&n.as_str())
+                }
+            })
             .filter(|t| match def.as_ref().and_then(|d| d.tools.as_ref()) {
-                Some(list) => list.iter().any(|n| {
-                    n == &t.name() || (n.starts_with("mcp__") && t.name().starts_with(n.as_str()))
-                }),
+                Some(list) => {
+                    let n = t.name();
+                    // teammates always keep their coordination tools
+                    (teammate && team_tools.contains(&n.as_str()))
+                        || list.iter().any(|x| {
+                            x == &n || (x.starts_with("mcp__") && n.starts_with(x.as_str()))
+                        })
+                }
                 None => true,
             })
             .cloned()
             .collect();
 
-        let label = format!(
-            "{}:{}",
-            agent_type.as_deref().unwrap_or("task"),
-            description
-        );
         let mut ctx = parent.clone();
         ctx.agent_name = label.clone();
         ctx.depth = parent.depth + 1;
         ctx.read_files = Arc::default();
         ctx.todos = Arc::default();
+        if teammate {
+            ctx.cancel = Cancel::default();
+        }
         let wt = if use_worktree {
-            let w = worktree::create(&parent.cwd, &description)?;
+            let w = worktree::create(&parent.cwd, &label.replace(':', "-"))?;
             let p = &self.settings.permissions;
-            let perms = PermissionEngine::new(
+            ctx.perms = Arc::new(PermissionEngine::new(
                 parent.perms.mode(),
                 &p.allow,
                 &p.ask,
                 &p.deny,
                 vec![w.path.clone()],
-            );
-            ctx.perms = Arc::new(perms);
+            ));
             ctx.cwd = w.path.clone();
             ctx.checkpoints = Arc::new(CheckpointStore::new(None));
             (ctx.events)(AgentEvent::Notice {
@@ -174,21 +211,30 @@ impl SubagentRunner for SubagentFactory {
         } else {
             None
         };
+        let role = if teammate {
+            let base = teammate_role(&label);
+            match &def {
+                Some(d) => format!("{base}\n\n# Your specialty\n{}", d.prompt),
+                None => base,
+            }
+        } else {
+            def.as_ref()
+                .map(|d| d.prompt.clone())
+                .unwrap_or_else(|| SUBAGENT_ROLE.to_string())
+        };
         let sys = prompt::build(&PromptInfo {
             cwd: &ctx.cwd,
             model: &spec,
             instructions: &instructions::instruction_files(&ctx.cwd, &ctx.cwd),
             memory: None,
             extensions: &self.extensions,
-            agent_prompt: Some(def.as_ref().map(|d| d.prompt.as_str()).unwrap_or(
-                "You are a subagent. Complete the delegated task autonomously and end with a concise, complete report of findings/changes — the parent only sees your final message.",
-            )),
+            agent_prompt: Some(&role),
             sandboxed: self.sandboxed,
         });
-        let mut agent = Agent::new(
+        let agent = Agent::new(
             label,
             provider,
-            spec.clone(),
+            spec,
             model,
             tools,
             ctx,
@@ -197,6 +243,26 @@ impl SubagentRunner for SubagentFactory {
             None,
             self.settings.max_turns,
         );
+        Ok((agent, wt))
+    }
+}
+
+#[async_trait]
+impl SubagentRunner for SubagentFactory {
+    async fn run_subagent(
+        &self,
+        agent_type: Option<String>,
+        description: String,
+        prompt_text: String,
+        use_worktree: bool,
+        parent: &ToolCtx,
+    ) -> Result<String> {
+        let label = format!(
+            "{}:{}",
+            agent_type.as_deref().unwrap_or("task"),
+            description
+        );
+        let (mut agent, wt) = self.prepare(&agent_type, label, use_worktree, parent, false)?;
         let res = agent
             .run(vec![crate::types::ContentBlock::Text { text: prompt_text }])
             .await;
@@ -205,6 +271,16 @@ impl SubagentRunner for SubagentFactory {
             out.push_str(&format!("\n\n[worktree] {}", w.finish()));
         }
         Ok(out)
+    }
+
+    fn build_teammate(
+        &self,
+        name: &str,
+        agent_type: Option<String>,
+        worktree: bool,
+        parent: &ToolCtx,
+    ) -> Result<(Agent, Option<worktree::Worktree>)> {
+        self.prepare(&agent_type, name.to_string(), worktree, parent, true)
     }
 }
 
@@ -274,6 +350,7 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
 
     // MCP servers (settings + plugins). Failures are warnings, not fatal.
     let mut tools: Vec<Arc<dyn Tool>> = builtin_tools();
+    tools.extend(crate::tools::team::tools());
     let mut mcp_clients = vec![];
     let mut servers = settings.mcp_servers.clone();
     servers.extend(extensions.plugin_mcp.clone());
@@ -344,6 +421,14 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
         sandboxed: sandbox_kind != SandboxKind::None,
         providers: Mutex::default(),
     });
+    let team = crate::team::Team::new(
+        session
+            .as_ref()
+            .map(|s| pdir.join("teams").join(format!("{}.json", s.id))),
+        6,
+    );
+    team.set_events(opts.events.clone());
+    team.register(crate::team::LEAD, "lead", opts.cancel.clone(), None);
     let ctx = ToolCtx {
         agent_name: "main".into(),
         cwd: cwd.clone(),
@@ -360,6 +445,7 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
         no_sandbox: opts.dangerously_skip_sandbox,
         cancel: opts.cancel,
         depth: 0,
+        team: team.clone(),
     };
     let mut agent = Agent::new(
         "main".into(),
@@ -398,5 +484,6 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
         mcp_clients,
         worktree: wt,
         needs_trust,
+        team,
     })
 }

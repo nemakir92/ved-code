@@ -198,6 +198,17 @@ impl Agent {
                 }
             }
 
+            // Deliver team / user messages that arrived while working (steering).
+            if self.ctx.team.is_member(&self.name) {
+                let mails = self.ctx.team.take_mail(&self.name);
+                if !mails.is_empty() {
+                    let content = crate::team::mail_to_content(mails, &self.name);
+                    self.push(Message {
+                        role: Role::User,
+                        content,
+                    });
+                }
+            }
             let req = CompletionRequest {
                 model: self.model.clone(),
                 system: self.system(),

@@ -15,7 +15,7 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 | 9 | Repo-level instruction files | ✅ | `VECTOR.md`, `AGENTS.md`, `CLAUDE.md`, nested directories, `VECTOR.local.md`, `/init` |
 | 10 | Reusable skills, plugins and slash commands | ✅ | `SKILL.md` skills + `Skill` tool, `commands/*.md` with `$ARGUMENTS`, plugins bundling skills/commands/agents/hooks/MCP. ⏭ marketplace and install command |
 | 11 | Deterministic lifecycle hooks and custom rules | ✅ | 7 hook events, exit-2 blocking, JSON decisions, permission rules |
-| 12 | Isolated subagents and parallel orchestration | ✅ | `Task` tool, custom agent definitions (tools, model, prompt), parallel execution, bounded depth |
+| 12 | Isolated subagents and parallel orchestration | ✅ | `Task` subagents (parallel, bounded depth) **plus agent teams**: long-lived teammates, a shared task board with dependencies, inter-agent messaging, automatic lead wake-ups, `/agent` switching and `/team` |
 | 13 | Git worktree isolation for parallel runs | ✅ | `Task` with `isolation: "worktree"`, `vector -w <name>`; auto-cleanup when nothing changed |
 | 14 | Isolated cloud task delegation | ⏭ Phase 3 | See design below |
 | 15 | Model Context Protocol integrations | ✅ | stdio + Streamable HTTP, paginated tool listing, image results. ⏭ OAuth, resources, prompts |
@@ -30,7 +30,7 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 
 ## Phase 2: richer local agent
 * **Streaming responses** (SSE for Anthropic and OpenAI) and extended thinking / reasoning-effort controls. Phase 1 receives each response whole and shows a spinner meanwhile.
-* **Mid-run steering:** a message typed while the agent works is queued and injected at the next tool boundary, instead of having to interrupt first.
+* ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.
 * **Voice:** push-to-talk in the REPL. Audio is captured with `cpal` and transcribed by local whisper.cpp (private by default) or a provider STT endpoint. Voice commands go into the same steering queue, and replies can be spoken through TTS.
 * **Native browser tool:** a headless Chromium driven over CDP (`chromiumoxide`) with `navigate`, `click`, `type`, `screenshot`, DOM snapshot and console/network logs, so the agent can check UI changes against a local dev server. It sits under a separate `Browser` permission kind with a domain allow-list.
 * **Computer use:** screenshots plus input events behind an explicit per-app approval.
@@ -44,5 +44,5 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
   * mobile clients (connected to a desktop or cloud runner through a relay).
 * **Cloud delegation:** `vector cloud run "task" --repo …` starts a disposable container (Firecracker / gVisor) holding a fresh clone, runs a headless session in bypass mode with egress allow-listing, and returns a branch or PR plus the transcript. It uses the same core and the same permission engine.
 * **Session handoff:** sessions sync to the server, so you can start on desktop and continue on mobile or web (`vector -r <id>` anywhere). Chat triggers (`@vector` in Slack, Teams or GitHub) start cloud tasks.
-* **Multi-agent orchestration:** a planner/worker/reviewer pipeline over worktrees with automatic merge-conflict resolution.
+* **Multi-agent orchestration:** ✅ agent teams shipped (v0.2). Next: an automatic merge step for teammate worktrees, team templates (e.g. `/team-preset fullstack`), and per-teammate model choice from the board.
 * **TypeScript SDK** and an HTTP API.

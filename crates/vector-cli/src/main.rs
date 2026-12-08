@@ -154,7 +154,16 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
         OutputFormat::Text => match &e {
             AgentEvent::Notice { message } => eprintln!("! {message}"),
             AgentEvent::PermissionDenied { tool, reason, .. } => eprintln!("✗ {tool}: {reason}"),
-            AgentEvent::ToolStart { name, .. } => eprintln!("● {name}"),
+            AgentEvent::ToolStart { agent, name, .. } => {
+                if agent == "main" {
+                    eprintln!("● {name}")
+                } else {
+                    eprintln!("● [{agent}] {name}")
+                }
+            }
+            AgentEvent::TeamMessage { from, to, text } => {
+                eprintln!("✉ {from} → {to}: {}", text.lines().next().unwrap_or(""))
+            }
             _ => {}
         },
         OutputFormat::Json => {}
@@ -181,7 +190,13 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
         .as_ref()
         .map(|s| s.id.clone())
         .unwrap_or_default();
-    let res = rt.agent.run(content).await;
+    let res = match rt.agent.run(content).await {
+        Ok(first) => vector_core::team::drive_until_quiet(&mut rt.agent, &rt.team, first).await,
+        Err(e) => {
+            rt.team.shutdown().await;
+            Err(e)
+        }
+    };
     let usage: Usage = rt.agent.usage;
     let wt_report = rt.worktree.as_ref().map(|w| w.finish());
     let (ok, text) = match res {

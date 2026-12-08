@@ -15,6 +15,7 @@ pub mod providers;
 pub mod runtime;
 pub mod security;
 pub mod session;
+pub mod team;
 pub mod tools;
 pub mod types;
 pub mod worktree;

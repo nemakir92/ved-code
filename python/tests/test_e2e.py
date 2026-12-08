@@ -153,6 +153,51 @@ class E2E(unittest.TestCase):
         self.assertTrue(any("branch `vector/" in o for o in outs))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "DOCS.md")), "worktree edits must not touch main checkout")
 
+    def test_agent_team(self):
+        ev = self.run_vector([
+            {"match": "ALPHA", "steps": [
+                [{"tool": "TeamTaskClaim", "input": {"id": 1}}],
+                [{"tool": "Write", "input": {"file_path": "alpha.txt", "content": "a"}}],
+                [{"tool": "TeamTaskUpdate", "input": {"id": 1, "status": "done", "result": "alpha.txt"}}],
+                [{"text": "alpha finished"}]]},
+            {"match": "BETA", "steps": [
+                [{"text": "waiting"}],
+                [{"tool": "TeamTaskClaim", "input": {"id": 2}}],
+                [{"tool": "Write", "input": {"file_path": "beta.txt", "content": "b"}}],
+                [{"tool": "TeamTaskUpdate", "input": {"id": 2, "status": "done", "result": "beta.txt"}}],
+                [{"text": "beta finished"}]]},
+            {"match": "*", "steps": [
+                [{"tool": "TeamTaskCreate", "input": {"title": "a", "description": "alpha"}},
+                 {"tool": "TeamTaskCreate", "input": {"title": "b", "description": "beta", "depends_on": [1]}}],
+                [{"tool": "SpawnTeammate", "input": {"name": "alpha", "prompt": "ALPHA brief"}},
+                 {"tool": "SpawnTeammate", "input": {"name": "beta", "prompt": "BETA brief"}}],
+                [{"text": "delegated"}],
+                [{"tool": "TeamBoard", "input": {}}],
+                [{"text": "TEAM DONE"}]]},
+        ], "--permission-mode", "accept-edits")
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "alpha.txt")))
+        self.assertTrue(os.path.exists(os.path.join(self.repo, "beta.txt")))
+        done = {e["task"]["id"] for e in ev if e["type"] == "task_updated" and e["task"]["status"] == "done"}
+        self.assertEqual(done, {1, 2})
+        self.assertTrue(any(e["type"] == "team_message" and e["to"] == "main" and "done" in e["text"] for e in ev))
+        stopped = {e["agent"] for e in ev if e["type"] == "agent_status" and e["status"] == "stopped"}
+        self.assertEqual(stopped, {"alpha", "beta"})
+        # The lead may be woken once per completion, so its summary isn't necessarily the very last turn.
+        self.assertTrue(any(e["type"] == "done" and e["agent"] == "main" and e["result"] == "TEAM DONE" for e in ev))
+
+    def test_team_stall_wakes_lead(self):
+        ev = self.run_vector([
+            {"match": "LAZY", "steps": [[{"text": "not doing it"}]]},
+            {"match": "*", "steps": [
+                [{"tool": "TeamTaskCreate", "input": {"title": "t", "description": "x"}}],
+                [{"tool": "SpawnTeammate", "input": {"name": "lazy", "prompt": "LAZY brief"}}],
+                [{"text": "delegated"}],
+                [{"tool": "StopTeammate", "input": {"name": "lazy"}}],
+                [{"text": "handled stall"}]]},
+        ])
+        self.assertTrue(any(e["type"] == "team_message" and e["from"] == "team" and "unfinished" in e["text"] for e in ev))
+        self.assertEqual(ev[-1]["result"], "handled stall")
+
     def test_session_continue(self):
         self.run_vector([[{"text": "first"}], [{"text": "second"}]])
         ev = self.run_vector([[{"text": "first"}], [{"text": "second"}]], "-c")

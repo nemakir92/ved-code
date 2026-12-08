@@ -16,7 +16,7 @@ cat error.log | vector -p "explain this crash"         # piped input
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nemakir1/vector-code/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nemakir92/vector-code/main/install.sh | sh
 vector doctor          # checks providers, sandbox, config
 ```
 
@@ -31,7 +31,7 @@ VECTOR_DOWNLOAD_BASE=https://mirror.corp/vector sh install.sh   # internal mirro
 
 Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, re-run the install command.
 
-**Publishing releases** (maintainers): set `nemakir1` in `install.sh` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
+**Publishing releases** (maintainers): set `nemakir92` in `install.sh` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
 
 **From source:** `cargo install --path crates/vector-cli` (Rust 1.91+).
 
@@ -113,6 +113,8 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 | **Context** | Auto-compaction near the context limit (old output is trimmed first, then older turns are summarised). `/compact [focus]` compacts on demand and `/context` shows usage |
 | **Memory** | `VECTOR.md` / `AGENTS.md` / `CLAUDE.md` instruction files (user, repo, nested directories, `VECTOR.local.md`). Persistent memory comes from the `Memory` tool, `# note` lines in the REPL, and `/remember` |
 | **Extensibility** | Skills (`SKILL.md`), custom slash commands, subagent definitions, plugins, lifecycle hooks, MCP servers |
+| **Agent teams** | `SpawnTeammate` starts long-lived teammates that run **in parallel** with the main agent. They keep their own context and work a **shared task board** (create, claim, dependencies; finishing a task notifies its creator). They talk to each other, to `main` and to you via `SendMessage`. `/agent` lists and switches between agents while they run, and `/team` shows the board |
+| **Live steering** | The prompt stays live while agents work. Messages you type are delivered at the agent's next step, and permission requests from any agent are answered at the prompt (`y` / `a` / `n [reason]`) |
 | **Subagents** | The `Task` tool runs subagents with fresh context. Several Task calls in one turn run in parallel, and `isolation: "worktree"` gives each one its own git branch |
 | **Worktrees** | `vector -w feature-x` runs a whole session in an isolated worktree |
 | **MCP** | stdio and Streamable HTTP servers, exposed as `mcp__server__tool`, with `${ENV}` expansion for secrets |
@@ -120,9 +122,29 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 | **Headless / CI** | `-p`, `--output-format text|json|stream-json`, `--allowed-tools`, exit codes, `vector loop` for monitoring |
 | **SDKs** | Rust (`vector-core` crate) and Python (`python/vector_sdk`) |
 
+## Agent teams
+
+For large work that splits into parallel workstreams, ask for a team, for example "use a team: one teammate on the API, one on the UI, one writing tests". The main agent becomes the **lead**:
+
+```
+main ── SpawnTeammate ──► backend  (own context, optional own git worktree)
+     ── SpawnTeammate ──► frontend
+     ── TeamTaskCreate ─► board: #1 API (backend) · #2 UI (frontend, after #1) · #3 tests
+backend: TeamTaskClaim #1 … TeamTaskUpdate #1 done ──► main is notified, #2 unblocks
+backend ── SendMessage ──► frontend: "endpoint is GET /api/items, returns {id,name}"
+```
+
+* Teammates run concurrently, keep their context between turns, and pick up board tasks when idle. Mail sent to a busy agent arrives at its next step.
+* The lead is woken automatically by messages and task completions, so it doesn't poll. A loop guard pauses it after 25 teammate-triggered turns without your input.
+* In headless mode (`-p`) the run continues until the team is quiet. If teammates go idle with tasks unfinished, the lead gets a one-time "stalled" report and decides what to do.
+* Teammates inherit the permission mode, sandbox, hooks and rules. With `isolation: "worktree"` each one edits on its own branch.
+* `/agent` lists every agent (lead, teammates, subagents) with status, tokens and current activity. `/agent backend` replays its recent work and routes your messages to it. `/msg <name> <text>` sends one message, and `/stop <name|all>` stops teammates.
+* A team uses more tokens than one agent, so use it for genuinely parallel work and use `Task` for quick lookups. The default cap is 6 teammates.
+
 ## Interactive commands
 
 ```
+/agent  /agent <name>  /team  /msg <name> <text>  /stop <name|all>      y / a / n → answer approvals
 /help  /model [p/m]  /mode [m]  /plan  /review  /security-review  /init  /commit  /pr
 /compact [focus]  /context  /cost  /checkpoints  /rewind <n>  /snapshot  /snapshots  /restore <ref>
 /memory  /remember <fact>  /todos  /skills  /agents  /commands  /mcp  /permissions  /allow <rule>
@@ -182,7 +204,7 @@ r = run_sync("Add input validation to api/users.py",
 print(r.result, r.usage)
 ```
 
-`query()` is an async generator of events (`session_start`, `assistant_text`, `tool_start`, `tool_end`, `permission_denied`, `notice`, `compacted`, `usage`, `done`, `result`).
+`query()` is an async generator of events (`session_start`, `assistant_text`, `tool_start`, `tool_end`, `permission_denied`, `notice`, `compacted`, `usage`, `agent_status`, `team_message`, `task_updated`, `done`, `result`). Every event carries the `agent` it came from.
 
 ## Development
 
@@ -198,7 +220,8 @@ crates/vector-core/src/
   runtime.rs      assembles an Agent (settings, MCP, sessions, subagent factory)
   providers/      anthropic.rs, openai.rs (all OpenAI-compatible servers), mock.rs
   security/       permissions.rs, commands.rs, paths.rs, sandbox.rs, secrets.rs
-  tools/          fs.rs, bash.rs, web.rs, meta.rs (Todo, Skill, Memory, ExitPlanMode, Task, MCP)
+  team.rs         agent teams: task board, mailboxes, actors, headless driver
+  tools/          fs.rs, bash.rs, web.rs, meta.rs (Todo, Skill, Memory, ExitPlanMode, Task, MCP), team.rs
   session.rs checkpoint.rs compaction.rs hooks.rs mcp.rs worktree.rs extensions.rs instructions.rs prompt.rs
 crates/vector-cli/src/   main.rs (args, headless, doctor/trust/sessions/loop), repl.rs, term.rs
 python/                  vector_sdk/, tests/, examples/echo_mcp_server.py

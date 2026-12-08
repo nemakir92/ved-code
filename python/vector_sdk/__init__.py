@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 __all__ = ["VectorOptions", "VectorError", "Result", "query", "run", "run_sync"]
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 class VectorError(RuntimeError):

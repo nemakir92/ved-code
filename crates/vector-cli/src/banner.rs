@@ -211,6 +211,3 @@ pub fn render(info: &BannerInfo) -> String {
 fn dirs_home() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(std::path::PathBuf::from)
 }
-
-/// Spinner frames: the star "twinkling".
-pub const SPINNER: [&str; 8] = ["✦", "✧", "✶", "✷", "✸", "✹", "✸", "✷"];

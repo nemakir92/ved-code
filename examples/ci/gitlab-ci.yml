@@ -6,7 +6,7 @@ vector_review:
   variables:
     GIT_DEPTH: "0"
   script:
-    - cargo install --locked --git https://github.com/nemakir1/vector-code vector-cli
+    - cargo install --locked --git https://github.com/nemakir92/vector-code vector-cli
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - >
       vector -p "Review git diff origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME...HEAD for bugs, security issues and missing tests.

@@ -3,6 +3,7 @@
 pub mod bash;
 pub mod fs;
 pub mod meta;
+pub mod team;
 pub mod web;
 
 use async_trait::async_trait;
@@ -18,6 +19,7 @@ use crate::checkpoint::CheckpointStore;
 use crate::config::Settings;
 use crate::extensions::Extensions;
 use crate::security::permissions::{PermissionEngine, PermissionMode, Subject, ToolKind};
+use crate::team::Team;
 use crate::types::{AgentEvent, ImageData, ToolSpec};
 
 #[derive(Debug, Clone, Default)]
@@ -117,6 +119,14 @@ pub trait SubagentRunner: Send + Sync {
         worktree: bool,
         parent: &ToolCtx,
     ) -> anyhow::Result<String>;
+    /// Build (but don't start) a long-lived teammate agent.
+    fn build_teammate(
+        &self,
+        name: &str,
+        agent_type: Option<String>,
+        worktree: bool,
+        parent: &ToolCtx,
+    ) -> anyhow::Result<(crate::agent::Agent, Option<crate::worktree::Worktree>)>;
 }
 
 #[derive(Clone)]
@@ -137,6 +147,7 @@ pub struct ToolCtx {
     pub no_sandbox: bool,
     pub cancel: Cancel,
     pub depth: usize,
+    pub team: Arc<Team>,
 }
 
 impl ToolCtx {

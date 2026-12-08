@@ -57,6 +57,9 @@ A cloned repo is untrusted by default. Until you run `vector trust`, or accept t
 ### Network
 `WebFetch` asks per domain by default. It resolves DNS first and refuses loopback, RFC1918, link-local (including `169.254.169.254` cloud metadata), CGNAT and ULA addresses, and checks again after redirects. Output is wrapped in `<untrusted_web_content>`.
 
+### Agent teams
+Teammates are ordinary agents under the same controls. They inherit the permission mode and rules, use the same sandbox and hooks, and get their own git worktree when isolated. They cannot spawn teammates, and their `Task` depth is capped. Approval requests from every agent go into one queue shown at the prompt, labelled with the agent's name. In headless mode they are denied unless a rule allows them, exactly as for the main agent. Messages between agents are wrapped as `<team_message from="…">` so an agent can tell a teammate's text apart from the user's instructions. A wake budget stops agents from endlessly triggering each other.
+
 ### Known limitations (Phase 1)
 * Checkpoints track edits made through `Write`/`Edit`. Shell-made changes need `/snapshot` (git-based) or a worktree.
 * Redaction is pattern-based, so it reduces risk but cannot guarantee that no secret leaks. Keep production secrets out of developer workspaces.

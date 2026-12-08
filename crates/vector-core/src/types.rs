@@ -179,6 +179,20 @@ pub enum AgentEvent {
     Notice {
         message: String,
     },
+    /// Team member lifecycle: running | idle | stopped
+    AgentStatus {
+        agent: String,
+        status: String,
+        detail: String,
+    },
+    TeamMessage {
+        from: String,
+        to: String,
+        text: String,
+    },
+    TaskUpdated {
+        task: Value,
+    },
     Done {
         agent: String,
         result: String,

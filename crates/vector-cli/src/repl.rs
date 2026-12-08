@@ -1,11 +1,13 @@
-//! Interactive session: REPL, slash commands, @-mentions, interrupts.
+//! Interactive session. Agents run as background actors, so the prompt stays live: you can
+//! steer the running agent, switch between agents with /agent, talk to teammates, and answer
+//! permission requests (y / a / n) while work continues.
 
 use anyhow::Result;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::term::{
-    self, render_event, Term, TermApprover, BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW,
+    render_event, Input, Term, TermApprover, BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, YELLOW,
 };
 use crate::{load_image, options, Cli};
 use vector_core::config::{self, find_project_root};
@@ -14,29 +16,30 @@ use vector_core::instructions;
 use vector_core::security::paths::PathVerdict;
 use vector_core::security::permissions::PermissionMode;
 use vector_core::session::SessionStore;
-use vector_core::tools::Cancel;
+use vector_core::team::{self, MemberState, LEAD, USER};
+use vector_core::tools::{Cancel, ToolCtx};
 use vector_core::types::{AgentEvent, ContentBlock};
 use vector_core::{build, Runtime};
 
 const HELP: &str = "\
-Slash commands
-  /help                 this help
-  /model [provider/m]   show or switch model (e.g. ollama/qwen2.5-coder:32b)
-  /mode [mode]          show or set permission mode: default | accept-edits | plan | bypass
-  /plan                 toggle read-only plan mode
-  /review [target]      read-only code review of uncommitted changes (or a branch/PR)
-  /security-review      read-only security review of pending changes
-  /init                 create or improve VECTOR.md for this repo
-  /commit  /pr          commit current changes / open a pull request
-  /compact [focus]      summarise older context now
-  /context  /cost       context usage / token usage
-  /checkpoints          list checkpoints;  /rewind <n>  restore files + conversation
-  /snapshot             git snapshot of the whole tree;  /snapshots  /restore <ref>
-  /memory               show memory;  /remember <fact>  (or start a line with #)
-  /todos  /skills  /agents  /commands  /mcp  /permissions  /allow <rule>
-  /sessions  /clear  /exit
-Mentions: @path/to/file includes a file; @image.png attaches an image.
-Keys: ctrl+c interrupts the agent, ctrl+d exits.";
+Talking to agents
+  just type             message the focused agent (main by default); works while it is running —
+                        your message is delivered at its next step (steering)
+  y / a / n [reason]    answer the oldest pending permission request
+  ctrl+c                interrupt the focused agent      ctrl+d  exit
+Agents & teams
+  /agent                list agents (main, teammates, subagents) with status and activity
+  /agent <name>         switch focus: replay its recent activity; your messages now go to it
+  /team                 team members and the shared task board
+  /msg <name> <text>    send one message without switching focus
+  /stop <name|all>      stop a teammate
+Session
+  /model [provider/m]   show or switch model        /mode [mode]  default|accept-edits|plan|bypass
+  /plan                 toggle read-only plan mode  /review [target]  /security-review  /init  /commit  /pr
+  /compact [focus]      /context  /cost  /checkpoints  /rewind <n>  /snapshot  /snapshots  /restore <ref>
+  /memory  /remember <fact> (or '# fact')  /todos  /skills  /agents (types)  /commands  /mcp
+  /permissions  /allow <rule>  /sessions  /clear  /help  /exit
+Mentions: @path/to/file includes a file; @image.png attaches an image.";
 
 fn builtin_prompt(name: &str, args: &str) -> Option<(String, bool)> {
     // (prompt, read_only)
@@ -62,13 +65,12 @@ fn builtin_prompt(name: &str, args: &str) -> Option<(String, bool)> {
     Some(p)
 }
 
-async fn prepare_input(rt: &Runtime, line: &str) -> Vec<ContentBlock> {
+fn prepare_input(ctx: &ToolCtx, line: &str) -> Vec<ContentBlock> {
     let mut blocks = vec![ContentBlock::Text {
         text: line.to_string(),
     }];
     for tok in line.split_whitespace().filter_map(|t| t.strip_prefix('@')) {
         let tok = tok.trim_end_matches([',', '.', ')', ';']);
-        let ctx = &rt.agent.ctx;
         let path = ctx.resolve(tok);
         if !path.is_file() {
             continue;
@@ -90,23 +92,7 @@ async fn prepare_input(rt: &Runtime, line: &str) -> Vec<ContentBlock> {
     blocks
 }
 
-async fn run_prompt(rt: &mut Runtime, t: &Term, content: Vec<ContentBlock>) {
-    t.set_busy(true);
-    let r = rt.agent.run(content).await;
-    t.set_busy(false);
-    if let Err(e) = r {
-        let msg = format!("{e:#}");
-        if msg.contains("interrupted") {
-            t.print(&format!(
-                "{YELLOW}⏹ interrupted — tell the agent what to do instead{RESET}"
-            ));
-        } else {
-            t.print(&format!("{RED}error: {msg}{RESET}"));
-        }
-    }
-}
-
-fn git(root: &PathBuf, args: &[&str]) -> Result<String> {
+fn git(root: &Path, args: &[&str]) -> Result<String> {
     let o = std::process::Command::new("git")
         .arg("-C")
         .arg(root)
@@ -120,8 +106,52 @@ fn git(root: &PathBuf, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
+fn agent_list(t: &Term, tm: &team::Team) -> String {
+    let focus = t.focus();
+    let mut th = t.threads.lock().unwrap().clone();
+    for m in tm.members() {
+        let e = th.entry(m.name.clone()).or_default();
+        e.kind = if m.name == LEAD {
+            "lead".into()
+        } else {
+            "teammate".into()
+        };
+        e.status = match m.state {
+            MemberState::Running => "running".into(),
+            MemberState::Idle => "idle".into(),
+            MemberState::Stopped => "stopped".into(),
+        };
+        if e.activity.is_empty() || m.state != MemberState::Running {
+            e.activity = m.activity.clone();
+        }
+    }
+    let mut out = format!(
+        "{DIM}   {:<22} {:<9} {:<9} {:>9}  activity{RESET}\n",
+        "agent", "kind", "status", "tokens"
+    );
+    for (name, i) in th {
+        let mark = if name == focus {
+            format!("{CYAN}→{RESET}")
+        } else {
+            " ".into()
+        };
+        let st = match i.status.as_str() {
+            "running" => format!("{GREEN}{:<9}{RESET}", "running"),
+            s => format!("{DIM}{:<9}{RESET}", s),
+        };
+        out += &format!(
+            " {mark} {:<22} {:<9} {st} {:>9}  {DIM}{}{RESET}\n",
+            name,
+            i.kind,
+            i.tokens,
+            i.activity.chars().take(60).collect::<String>()
+        );
+    }
+    out
+}
+
 pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
-    let t = Term::start();
+    let t = Term::start(cli.verbose);
     let root = find_project_root(&std::fs::canonicalize(&cwd)?);
 
     // Trust gate for project settings that can execute code.
@@ -134,44 +164,29 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
             "{YELLOW}This project has .vector/settings.json that may run hooks, start MCP servers, or add allow-rules.{RESET}\n{}",
             loaded.warnings.iter().map(|w| format!("  • {w}")).collect::<Vec<_>>().join("\n")
         ));
-        let a = t.read_line("Trust this project's settings? Review them with `vector trust` first if unsure. [y/N] ").await.unwrap_or_default();
-        if a.trim().eq_ignore_ascii_case("y") {
-            config::trust::grant(&root, hash)?;
-            trust = true;
+        if let Input::Line(a) = t.read_line("Trust this project's settings? Review them with `vector trust` first if unsure. [y/N] ").await {
+            if a.trim().eq_ignore_ascii_case("y") {
+                config::trust::grant(&root, hash)?;
+                trust = true;
+            }
         }
     }
 
     let cancel = Cancel::default();
-    let verbose = cli.verbose;
     let tr = t.clone();
     let events: vector_core::tools::EventSink =
-        Arc::new(move |e: AgentEvent| render_event(&tr, &e, verbose));
+        Arc::new(move |e: AgentEvent| render_event(&tr, &e));
     let approver = Arc::new(TermApprover { term: t.clone() });
-    let mut opts = options(cli, cwd, approver, events, cancel.clone());
+    let mut opts = options(cli, cwd, approver, events, cancel);
     opts.trust_project = trust;
-    let mut rt = build(opts).await?;
+    let rt = build(opts).await?;
     for w in &rt.warnings {
         if trust || !w.contains("untrusted") {
             t.print(&format!("{YELLOW}warning: {w}{RESET}"));
         }
     }
 
-    // ctrl+c while the agent works = interrupt (at the prompt, the line editor handles it).
-    {
-        let t2 = t.clone();
-        let c2 = cancel.clone();
-        tokio::spawn(async move {
-            loop {
-                if tokio::signal::ctrl_c().await.is_err() {
-                    return;
-                }
-                if t2.busy.load(std::sync::atomic::Ordering::SeqCst) {
-                    c2.cancel();
-                }
-            }
-        });
-    }
-
+    // Banner
     let sid = rt
         .agent
         .session
@@ -201,35 +216,92 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         has_instructions: has_instr,
     }));
 
-    let mut images: Vec<ContentBlock> = vec![];
+    let Runtime {
+        agent,
+        team: tm,
+        project_root,
+        project_dir,
+        extensions,
+        mcp_clients,
+        worktree: session_wt,
+        ..
+    } = rt;
+    let ctx = agent.ctx.clone();
+    let perms = ctx.perms.clone();
+    let tool_names: Vec<String> = agent.tools.iter().map(|x| x.name()).collect();
+    let agent = Arc::new(tokio::sync::Mutex::new(agent));
+    let main_actor = team::spawn_actor(tm.clone(), agent.clone(), LEAD.to_string(), None);
+
+    let mut first: Vec<ContentBlock> = vec![];
+    if !initial.trim().is_empty() {
+        first = prepare_input(&ctx, &initial);
+    }
     for p in &cli.image {
-        images.push(ContentBlock::Image {
+        first.push(ContentBlock::Image {
             image: load_image(p)?,
         });
     }
-    if !initial.trim().is_empty() {
-        let mut c = prepare_input(&rt, &initial).await;
-        c.append(&mut images);
-        run_prompt(&mut rt, &t, c).await;
+    if !first.is_empty() {
+        let _ = tm.send(USER, LEAD, first, false);
     }
 
+    let busy_msg =
+        format!("{YELLOW}main is busy — try again when it is idle (ctrl+c interrupts it){RESET}");
+
     loop {
-        let mode = rt.agent.perms().mode();
-        let badge = match mode {
+        let focus = t.focus();
+        let badge = match perms.mode() {
             PermissionMode::Plan => format!("{CYAN}[plan]{RESET} "),
             PermissionMode::AcceptEdits => format!("{GREEN}[accept-edits]{RESET} "),
             PermissionMode::Bypass => format!("{RED}[bypass]{RESET} "),
             PermissionMode::Default => String::new(),
         };
-        let Some(line) = t.read_line(&format!("{badge}{BOLD}›{RESET} ")).await else {
-            break;
+        let pend = t.pending_count();
+        let pend_s = if pend > 0 {
+            format!(
+                "{YELLOW}[{pend} approval{} · y/a/n]{RESET} ",
+                if pend > 1 { "s" } else { "" }
+            )
+        } else {
+            String::new()
         };
-        let line = line.trim().to_string();
+        let to = if focus == LEAD {
+            String::new()
+        } else {
+            format!("{MAGENTA}→{focus}{RESET} ")
+        };
+        let line = match t
+            .read_line(&format!("{badge}{pend_s}{to}{BOLD}›{RESET} "))
+            .await
+        {
+            Input::Eof => break,
+            Input::Interrupt => {
+                match tm.cancel_of(&focus) {
+                    Some(c)
+                        if tm
+                            .members()
+                            .iter()
+                            .any(|m| m.name == focus && m.state == MemberState::Running) =>
+                    {
+                        c.cancel();
+                        t.print(&format!("{YELLOW}⏹ interrupting {focus} — type what it should do instead{RESET}"));
+                    }
+                    _ => t.print(&format!(
+                        "{DIM}(nothing running in {focus}; ctrl+d exits){RESET}"
+                    )),
+                }
+                continue;
+            }
+            Input::Line(l) => l.trim().to_string(),
+        };
         if line.is_empty() {
             continue;
         }
+        if t.pending_count() > 0 && t.answer(&line) {
+            continue;
+        }
         if let Some(note) = line.strip_prefix('#') {
-            instructions::append_memory(&rt.project_dir, note)?;
+            instructions::append_memory(&project_dir, note)?;
             t.print(&format!("{DIM}saved to project memory{RESET}"));
             continue;
         }
@@ -241,73 +313,140 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
             match name {
                 "exit" | "quit" => break,
                 "help" => t.print(HELP),
-                "clear" => {
-                    rt.agent.replace_history(vec![]);
-                    t.print(&format!("{DIM}conversation cleared{RESET}"));
+                "agent" => {
+                    if args.is_empty() {
+                        t.print(&agent_list(&t, &tm));
+                        t.print(&format!("{DIM}switch with /agent <name>{RESET}"));
+                    } else {
+                        let known = tm.is_member(args) || t.threads.lock().unwrap().contains_key(args);
+                        if !known {
+                            t.print(&format!("{RED}no agent named '{args}'{RESET} (see /agent)"));
+                            continue;
+                        }
+                        *t.focus.lock().unwrap() = args.to_string();
+                        let hist = t.history(args, 30);
+                        t.print(&format!("{CYAN}━━ {args} ━━{RESET} {DIM}(last {} entries){RESET}", hist.len()));
+                        for h in hist {
+                            t.print(&h);
+                        }
+                        if args == LEAD {
+                            t.print(&format!("{DIM}You're talking to main again.{RESET}"));
+                        } else if tm.is_member(args) {
+                            t.print(&format!("{DIM}You're now talking to {args}. /agent main to switch back.{RESET}"));
+                        } else {
+                            t.print(&format!("{DIM}{args} is a one-shot subagent: you can watch it, but not message it.{RESET}"));
+                        }
+                    }
                 }
+                "team" => t.print(&tm.board_text()),
+                "msg" => match args.split_once(' ') {
+                    Some((to, text)) => match tm.send(USER, to, prepare_input(&ctx, text), false) {
+                        Ok(r) => t.print(&format!("{DIM}{r}{RESET}")),
+                        Err(e) => t.print(&format!("{RED}{e}{RESET}")),
+                    },
+                    None => t.print("usage: /msg <agent> <message>"),
+                },
+                "stop" => {
+                    if args == "all" {
+                        for m in tm.members().into_iter().filter(|m| m.name != LEAD) {
+                            tm.request_stop(&m.name);
+                        }
+                        t.print(&format!("{DIM}stopping all teammates{RESET}"));
+                    } else if tm.request_stop(args) {
+                        t.print(&format!("{DIM}stopping {args}{RESET}"));
+                    } else {
+                        t.print(&format!("{RED}no teammate named '{args}'{RESET}"));
+                    }
+                }
+                "clear" => match agent.try_lock() {
+                    Ok(mut a) => {
+                        a.replace_history(vec![]);
+                        t.print(&format!("{DIM}conversation cleared{RESET}"));
+                    }
+                    Err(_) => t.print(&busy_msg),
+                },
                 "model" => {
                     if args.is_empty() {
-                        t.print(&format!("model: {}", rt.agent.provider_spec));
+                        match agent.try_lock() {
+                            Ok(a) => t.print(&format!("model: {}", a.provider_spec)),
+                            Err(_) => t.print(&busy_msg),
+                        }
                     } else {
-                        match vector_core::providers::build(&rt.agent.ctx.settings, args) {
-                            Ok((p, m)) => {
-                                rt.agent.provider = p;
-                                rt.agent.model = m;
-                                rt.agent.provider_spec = args.to_string();
-                                t.print(&format!("{GREEN}switched to {args}{RESET}"));
+                        match (vector_core::providers::build(&ctx.settings, args), agent.try_lock()) {
+                            (Ok((p, m)), Ok(mut a)) => {
+                                a.provider = p;
+                                a.model = m;
+                                a.provider_spec = args.to_string();
+                                t.print(&format!("{GREEN}main switched to {args}{RESET} {DIM}(new teammates use it too){RESET}"));
                             }
-                            Err(e) => t.print(&format!("{RED}{e}{RESET}")),
+                            (Err(e), _) => t.print(&format!("{RED}{e}{RESET}")),
+                            (_, Err(_)) => t.print(&busy_msg),
                         }
                     }
                 }
                 "mode" => match args.parse::<PermissionMode>() {
-                    Ok(PermissionMode::Bypass) if vector_core::security::sandbox::detect() == vector_core::security::sandbox::SandboxKind::None && !cli.dangerously_skip_sandbox => {
+                    Ok(PermissionMode::Bypass)
+                        if vector_core::security::sandbox::detect() == vector_core::security::sandbox::SandboxKind::None && !cli.dangerously_skip_sandbox =>
+                    {
                         t.print(&format!("{RED}bypass requires an OS sandbox (or --dangerously-skip-sandbox at startup){RESET}"))
                     }
                     Ok(m) => {
-                        rt.agent.perms().set_mode(m);
+                        perms.set_mode(m);
                         t.print(&format!("mode: {m:?}"));
                     }
-                    Err(_) if args.is_empty() => t.print(&format!("mode: {:?}", rt.agent.perms().mode())),
+                    Err(_) if args.is_empty() => t.print(&format!("mode: {:?}", perms.mode())),
                     Err(e) => t.print(&format!("{RED}{e}{RESET}")),
                 },
                 "plan" => {
-                    let m = if rt.agent.perms().mode() == PermissionMode::Plan { PermissionMode::Default } else { PermissionMode::Plan };
-                    rt.agent.perms().set_mode(m);
+                    let m = if perms.mode() == PermissionMode::Plan { PermissionMode::Default } else { PermissionMode::Plan };
+                    perms.set_mode(m);
                     t.print(&format!("mode: {m:?}"));
                 }
-                "compact" => {
-                    t.set_busy(true);
-                    let r = rt.agent.compact(if args.is_empty() { None } else { Some(args) }).await;
-                    t.set_busy(false);
-                    if let Err(e) = r {
-                        t.print(&format!("{RED}{e}{RESET}"));
+                "compact" => match agent.try_lock() {
+                    Ok(mut a) => {
+                        t.print(&format!("{DIM}compacting…{RESET}"));
+                        if let Err(e) = a.compact(if args.is_empty() { None } else { Some(args) }).await {
+                            t.print(&format!("{RED}{e}{RESET}"));
+                        }
                     }
+                    Err(_) => t.print(&busy_msg),
+                },
+                "context" => match agent.try_lock() {
+                    Ok(a) => {
+                        let used = vector_core::compaction::total_tokens(&a.messages) + a.system_prompt.len() / 4;
+                        let w = ctx.settings.context_window;
+                        t.print(&format!("main: ~{used} / {w} tokens ({:.0}%), {} messages", used as f64 * 100.0 / w as f64, a.messages.len()));
+                    }
+                    Err(_) => t.print(&busy_msg),
+                },
+                "cost" => {
+                    let th = t.threads.lock().unwrap().clone();
+                    let total: u64 = th.values().map(|x| x.tokens).sum();
+                    let mut s = format!("tokens this session (all agents): {total}\n");
+                    for (n, i) in th {
+                        s += &format!("  {n:<22} {}\n", i.tokens);
+                    }
+                    t.print(&s);
                 }
-                "context" => {
-                    let used = vector_core::compaction::total_tokens(&rt.agent.messages) + rt.agent.system_prompt.len() / 4;
-                    let w = rt.agent.ctx.settings.context_window;
-                    t.print(&format!("~{used} / {w} tokens ({:.0}%), {} messages", used as f64 * 100.0 / w as f64, rt.agent.messages.len()));
-                }
-                "cost" => t.print(&format!("tokens this session — input: {}  output: {}", rt.agent.usage.input_tokens, rt.agent.usage.output_tokens)),
                 "checkpoints" => {
-                    for c in rt.agent.ctx.checkpoints.list() {
+                    for c in ctx.checkpoints.list() {
                         t.print(&format!("  #{:<3} {}  {} file(s)  {}", c.index, c.created, c.files.len(), c.label));
                     }
                 }
-                "rewind" => match args.parse::<usize>() {
-                    Ok(n) => match rt.agent.rewind(n) {
+                "rewind" => match (args.parse::<usize>(), agent.try_lock()) {
+                    (Ok(n), Ok(mut a)) => match a.rewind(n) {
                         Ok(files) => t.print(&format!("{GREEN}rewound to checkpoint #{n}; restored {} file(s){RESET}", files.len())),
                         Err(e) => t.print(&format!("{RED}{e}{RESET}")),
                     },
-                    Err(_) => t.print("usage: /rewind <checkpoint#>  (see /checkpoints)"),
+                    (Err(_), _) => t.print("usage: /rewind <checkpoint#>  (see /checkpoints)"),
+                    (_, Err(_)) => t.print(&busy_msg),
                 },
                 "snapshot" => {
                     let r = (|| -> Result<String> {
-                        let sha = git(&rt.project_root, &["stash", "create", "vector snapshot"])?;
-                        let sha = if sha.is_empty() { git(&rt.project_root, &["rev-parse", "HEAD"])? } else { sha };
+                        let sha = git(&project_root, &["stash", "create", "vector snapshot"])?;
+                        let sha = if sha.is_empty() { git(&project_root, &["rev-parse", "HEAD"])? } else { sha };
                         let name = format!("refs/vector/snapshots/{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs());
-                        git(&rt.project_root, &["update-ref", &name, &sha])?;
+                        git(&project_root, &["update-ref", &name, &sha])?;
                         Ok(name)
                     })();
                     match r {
@@ -316,50 +455,49 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                     }
                 }
                 "snapshots" => {
-                    let r = git(&rt.project_root, &["for-each-ref", "--format=%(refname) %(objectname:short)", "refs/vector/snapshots"]).unwrap_or_default();
+                    let r = git(&project_root, &["for-each-ref", "--format=%(refname) %(objectname:short)", "refs/vector/snapshots"]).unwrap_or_default();
                     t.print(if r.is_empty() { "no snapshots" } else { &r });
                 }
                 "restore" => {
                     if args.is_empty() {
                         t.print("usage: /restore <ref>");
-                    } else {
-                        let a = t.read_line(&format!("Overwrite tracked files with {args}? [y/N] ")).await.unwrap_or_default();
+                    } else if let Input::Line(a) = t.read_line(&format!("Overwrite tracked files with {args}? [y/N] ")).await {
                         if a.trim().eq_ignore_ascii_case("y") {
-                            match git(&rt.project_root, &["checkout", args, "--", "."]) {
+                            match git(&project_root, &["checkout", args, "--", "."]) {
                                 Ok(_) => t.print(&format!("{GREEN}restored{RESET}")),
                                 Err(e) => t.print(&format!("{RED}{e}{RESET}")),
                             }
                         }
                     }
                 }
-                "memory" => t.print(&instructions::read_memory(&rt.project_dir).unwrap_or_else(|| "(no memory yet)".into())),
+                "memory" => t.print(&instructions::read_memory(&project_dir).unwrap_or_else(|| "(no memory yet)".into())),
                 "remember" => {
-                    instructions::append_memory(&rt.project_dir, args)?;
+                    instructions::append_memory(&project_dir, args)?;
                     t.print(&format!("{DIM}saved{RESET}"));
                 }
                 "todos" => {
-                    let todos = rt.agent.ctx.todos.lock().unwrap().clone();
+                    let todos = ctx.todos.lock().unwrap().clone();
                     t.print(&serde_json::to_string_pretty(&todos).unwrap_or_default());
                 }
-                "skills" => t.print(&rt.extensions.skills.iter().map(|s| format!("  {} — {}", s.name, s.description)).collect::<Vec<_>>().join("\n")),
-                "agents" => t.print(&rt.extensions.agents.iter().map(|s| format!("  {} — {}", s.name, s.description)).collect::<Vec<_>>().join("\n")),
-                "commands" => t.print(&rt.extensions.commands.iter().map(|s| format!("  /{} — {} ({})", s.name, s.description, s.source)).collect::<Vec<_>>().join("\n")),
+                "skills" => t.print(&extensions.skills.iter().map(|s| format!("  {} — {}", s.name, s.description)).collect::<Vec<_>>().join("\n")),
+                "agents" => t.print(&extensions.agents.iter().map(|s| format!("  {} — {}", s.name, s.description)).collect::<Vec<_>>().join("\n")),
+                "commands" => t.print(&extensions.commands.iter().map(|s| format!("  /{} — {} ({})", s.name, s.description, s.source)).collect::<Vec<_>>().join("\n")),
                 "mcp" => {
                     let mut lines = vec![];
-                    for c in &rt.mcp_clients {
-                        let n = rt.agent.tools.iter().filter(|tl| tl.name().starts_with(&format!("mcp__{}__", c.server))).count();
+                    for c in &mcp_clients {
+                        let n = tool_names.iter().filter(|tl| tl.starts_with(&format!("mcp__{}__", c.server))).count();
                         lines.push(format!("  {} — {n} tools", c.server));
                     }
                     let joined = lines.join("\n");
                     t.print(if lines.is_empty() { "no MCP servers connected" } else { &joined });
                 }
-                "permissions" => t.print(&rt.agent.perms().rules_summary()),
+                "permissions" => t.print(&perms.rules_summary()),
                 "allow" => {
-                    rt.agent.perms().allow_for_session(args);
+                    perms.allow_for_session(args);
                     t.print(&format!("allowed for this session: {args}"));
                 }
                 "sessions" => {
-                    for s in SessionStore::list(&rt.project_dir).iter().take(15) {
+                    for s in SessionStore::list(&project_dir).iter().take(15) {
                         t.print(&format!("  {}  {}  {}", s.id, s.modified, s.preview));
                     }
                     t.print(&format!("{DIM}resume with: vector -r <id>{RESET}"));
@@ -367,30 +505,46 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
                 other => {
                     let (prompt, read_only) = if let Some(p) = builtin_prompt(other, args) {
                         p
-                    } else if let Some(c) = rt.extensions.commands.iter().find(|c| c.name == other) {
+                    } else if let Some(c) = extensions.commands.iter().find(|c| c.name == other) {
                         (expand_command(&c.body, args), false)
                     } else {
                         t.print(&format!("{RED}unknown command /{other}{RESET} (try /help)"));
                         continue;
                     };
-                    let prev = rt.agent.perms().mode();
-                    if read_only {
-                        rt.agent.perms().set_mode(PermissionMode::Plan);
-                    }
-                    run_prompt(&mut rt, &t, vec![ContentBlock::Text { text: prompt }]).await;
-                    if read_only {
-                        rt.agent.perms().set_mode(prev);
-                    }
+                    let _ = tm.send(USER, LEAD, vec![ContentBlock::Text { text: prompt }], read_only);
                 }
             }
             continue;
         }
-        let c = prepare_input(&rt, &line).await;
-        run_prompt(&mut rt, &t, c).await;
+
+        // Plain message → focused agent (delivered now if idle, or at its next step if running).
+        if !tm.is_member(&focus) {
+            t.print(&format!(
+                "{RED}{focus} can't receive messages{RESET} — /agent main to switch back"
+            ));
+            continue;
+        }
+        if let Err(e) = tm.send(USER, &focus, prepare_input(&ctx, &line), false) {
+            t.print(&format!("{RED}{e}{RESET}"));
+        } else if tm
+            .members()
+            .iter()
+            .any(|m| m.name == focus && m.state == MemberState::Running)
+        {
+            t.print(&format!(
+                "{DIM}↳ queued for {focus}; delivered at its next step{RESET}"
+            ));
+        }
     }
-    if let Some(w) = &rt.worktree {
+
+    t.print(&format!("{DIM}shutting down…{RESET}"));
+    if let Some(c) = tm.cancel_of(LEAD) {
+        c.cancel();
+    }
+    tm.shutdown().await;
+    main_actor.abort();
+    if let Some(w) = &session_wt {
         t.print(&w.finish());
     }
-    let _ = term::RESET;
     Ok(0)
 }

@@ -74,6 +74,9 @@ pub fn build(info: &PromptInfo) -> String {
         if info.sandboxed { "on (writes limited to the workspace; network may be blocked)" } else { "off" },
         git_info(info.cwd)
     ));
+    if info.agent_prompt.is_none() {
+        p.push_str(TEAM_LEAD);
+    }
     if !info.extensions.skills.is_empty() {
         p.push_str("\n# Skills\nLoad a skill with the Skill tool before doing a task it covers:\n");
         for s in &info.extensions.skills {
@@ -103,3 +106,12 @@ pub fn build(info: &PromptInfo) -> String {
 }
 
 pub const PLAN_MODE: &str = "\n# PLAN MODE IS ACTIVE\nYou are in read-only plan mode. Investigate with read-only tools (Read, Glob, Grep, read-only shell commands, Task for research) but make NO changes. When you have a complete, concrete plan (files to change, approach, risks, how to verify), call ExitPlanMode with it. Do not call ExitPlanMode for pure questions — just answer them.\n";
+
+const TEAM_LEAD: &str = "\n# Agent teams (you are the lead, `main`)\n\
+For large work that splits into parallel workstreams, you can run a team: SpawnTeammate starts long-lived teammates that work \
+concurrently, keep their own context, claim tasks from a shared board (TeamTaskCreate / TeamBoard) and message each other and you \
+(SendMessage). Teammates' messages and task completions are delivered to you automatically — after delegating, end your turn instead \
+of waiting; you'll be woken. Prefer Task for quick one-off investigations, and a team only when parallel, sustained work pays for \
+its extra cost (each teammate uses its own tokens). Give each teammate a precise brief and clear file ownership; use worktree \
+isolation when several teammates edit code. When the work is done, verify the combined result, stop teammates with StopTeammate, \
+and report to the user.\n";
