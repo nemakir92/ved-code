@@ -39,7 +39,9 @@ fn targets() -> Vec<String> {
 }
 
 fn client(timeout: Duration) -> Result<reqwest::Client> {
-    Ok(venus_core::net::client_builder()?.timeout(timeout).build()?)
+    Ok(venus_core::net::client_builder()?
+        .timeout(timeout)
+        .build()?)
 }
 
 async fn fetch_bytes(c: &reqwest::Client, url: &str) -> Result<Vec<u8>> {
@@ -67,7 +69,11 @@ pub async fn latest(timeout: Duration) -> Result<semver::Version> {
     }
     // github.com/<repo>/releases/latest redirects to …/releases/tag/vX.Y.Z — no API rate limit.
     let url = format!("https://github.com/{}/releases/latest", repo());
-    let r = c.get(&url).send().await.map_err(|e| anyhow!("{}", venus_core::net::error_chain(&e)))?;
+    let r = c
+        .get(&url)
+        .send()
+        .await
+        .map_err(|e| anyhow!("{}", venus_core::net::error_chain(&e)))?;
     let final_url = r.url().to_string();
     let tag = final_url
         .rsplit_once("/tag/")
@@ -86,7 +92,9 @@ pub async fn notice() -> Option<String> {
     if env_compat("NO_UPDATE_CHECK").is_some() {
         return None;
     }
-    let settings = venus_core::config::load(&std::env::current_dir().ok()?, false).ok()?.settings;
+    let settings = venus_core::config::load(&std::env::current_dir().ok()?, false)
+        .ok()?
+        .settings;
     if !settings.update_check {
         return None;
     }
@@ -134,7 +142,9 @@ fn extract_binary(tgz: &[u8]) -> Result<Vec<u8>> {
     for entry in ar.entries()? {
         let mut e = entry?;
         let path = e.path()?.to_path_buf();
-        if path.file_name().and_then(|n| n.to_str()) == Some(exe_name()) && e.header().entry_type().is_file() {
+        if path.file_name().and_then(|n| n.to_str()) == Some(exe_name())
+            && e.header().entry_type().is_file()
+        {
             let mut buf = Vec::new();
             e.read_to_end(&mut buf)?;
             return Ok(buf);
@@ -153,7 +163,9 @@ fn exe_name() -> &'static str {
 
 /// Replace the running executable atomically (write next to it, then rename over it).
 fn replace_exe(target: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = target.parent().ok_or_else(|| anyhow!("cannot locate the install directory"))?;
+    let dir = target
+        .parent()
+        .ok_or_else(|| anyhow!("cannot locate the install directory"))?;
     let tmp = dir.join(format!(".{}.new-{}", exe_name(), std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| {
         anyhow!(
@@ -185,7 +197,9 @@ pub async fn run(check_only: bool, version: Option<String>, force: bool) -> Resu
     let cur = current();
     let wanted = match &version {
         Some(v) => parse_tag(v).ok_or_else(|| anyhow!("'{v}' is not a version like 0.4.1"))?,
-        None => latest(Duration::from_secs(20)).await.context("checking for the latest release")?,
+        None => latest(Duration::from_secs(20))
+            .await
+            .context("checking for the latest release")?,
     };
     if check_only {
         if wanted > cur {
@@ -253,7 +267,10 @@ mod tests {
     #[test]
     fn tags_and_targets() {
         assert_eq!(parse_tag("v0.4.1").unwrap(), semver::Version::new(0, 4, 1));
-        assert_eq!(parse_tag("0.10.0\n").unwrap(), semver::Version::new(0, 10, 0));
+        assert_eq!(
+            parse_tag("0.10.0\n").unwrap(),
+            semver::Version::new(0, 10, 0)
+        );
         assert!(parse_tag("latest").is_none());
         assert!(!targets().is_empty());
     }
@@ -264,7 +281,10 @@ mod tests {
         {
             let gz = flate2::write::GzEncoder::new(&mut tgz, flate2::Compression::fast());
             let mut b = tar::Builder::new(gz);
-            for (name, data) in [("venus-x/README.md", &b"readme"[..]), (&format!("venus-x/{}", exe_name())[..], &b"BIN"[..])] {
+            for (name, data) in [
+                ("venus-x/README.md", &b"readme"[..]),
+                (&format!("venus-x/{}", exe_name())[..], &b"BIN"[..]),
+            ] {
                 let mut h = tar::Header::new_gnu();
                 h.set_size(data.len() as u64);
                 h.set_mode(0o755);

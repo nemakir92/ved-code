@@ -76,7 +76,14 @@ struct TuiApprover {
 
 #[async_trait::async_trait]
 impl Approver for TuiApprover {
-    async fn approve_tool(&self, agent: &str, tool: &str, summary: &str, reason: &str, rule: &str) -> Approval {
+    async fn approve_tool(
+        &self,
+        agent: &str,
+        tool: &str,
+        summary: &str,
+        reason: &str,
+        rule: &str,
+    ) -> Approval {
         self.approve_tool_with_preview(ApprovalRequest {
             agent,
             tool,
@@ -267,7 +274,12 @@ impl App {
             AgentEvent::AssistantText { agent, text } if !text.trim().is_empty() => {
                 self.push(&agent, Kind::Assistant(text))
             }
-            AgentEvent::ToolStart { agent, id, name, input } => {
+            AgentEvent::ToolStart {
+                agent,
+                id,
+                name,
+                input,
+            } => {
                 if name == "TodoWrite" {
                     let items = input["todos"]
                         .as_array()
@@ -298,10 +310,22 @@ impl App {
                     },
                 );
             }
-            AgentEvent::ToolEnd { id, output: out, is_error: err, .. } => {
+            AgentEvent::ToolEnd {
+                id,
+                output: out,
+                is_error: err,
+                ..
+            } => {
                 if let Some(&i) = self.tool_at.get(&id) {
                     if let Some(entry) = self.entries.get_mut(i) {
-                        if let Kind::Tool { output, is_error, started, took, .. } = &mut entry.kind {
+                        if let Kind::Tool {
+                            output,
+                            is_error,
+                            started,
+                            took,
+                            ..
+                        } = &mut entry.kind
+                        {
                             *output = Some(out);
                             *is_error = err;
                             *took = Some(started.elapsed());
@@ -311,32 +335,50 @@ impl App {
                     self.tool_at.remove(&id);
                 }
             }
-            AgentEvent::PermissionDenied { agent, tool, reason } => {
-                self.push(&agent, Kind::Denied { tool, reason })
-            }
+            AgentEvent::PermissionDenied {
+                agent,
+                tool,
+                reason,
+            } => self.push(&agent, Kind::Denied { tool, reason }),
             AgentEvent::TeamMessage { from, to, text } if from != "user" => {
                 self.push("", Kind::Message { from, to, text })
             }
             AgentEvent::Notice { message } => {
                 self.print(&format!("\x1b[2m{message}\x1b[0m"));
             }
-            AgentEvent::Compacted { before_tokens, after_tokens } => self.print(&format!(
+            AgentEvent::Compacted {
+                before_tokens,
+                after_tokens,
+            } => self.print(&format!(
                 "\x1b[2m⟳ context compacted: ~{} → ~{} tokens\x1b[0m",
                 fmt_tokens(before_tokens as u64),
                 fmt_tokens(after_tokens as u64)
             )),
-            AgentEvent::AgentStatus { agent, status, detail } => {
+            AgentEvent::AgentStatus {
+                agent,
+                status,
+                detail,
+            } => {
                 match status.as_str() {
                     "running" => {
-                        self.run_started.entry(agent.clone()).or_insert_with(Instant::now);
+                        self.run_started
+                            .entry(agent.clone())
+                            .or_insert_with(Instant::now);
                     }
                     _ => {
                         self.run_started.remove(&agent);
                     }
                 }
                 if status == "stopped" && agent != "main" {
-                    let d = if detail.is_empty() { String::new() } else { format!(": {detail}") };
-                    self.push(&agent, Kind::Ansi(format!("\x1b[2m■ {agent} stopped{d}\x1b[0m")));
+                    let d = if detail.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {detail}")
+                    };
+                    self.push(
+                        &agent,
+                        Kind::Ansi(format!("\x1b[2m■ {agent} stopped{d}\x1b[0m")),
+                    );
                 }
             }
             _ => {}
@@ -382,7 +424,11 @@ impl App {
             }
             (KeyCode::Char('o'), true) => {
                 self.expand = !self.expand;
-                self.flash(if self.expand { "tool output expanded" } else { "tool output collapsed" });
+                self.flash(if self.expand {
+                    "tool output expanded"
+                } else {
+                    "tool output collapsed"
+                });
                 return;
             }
             (KeyCode::PageUp, _) => {
@@ -410,13 +456,17 @@ impl App {
             (KeyCode::Esc, ..) => {
                 let f = self.focus();
                 if self.session.interrupt(&f) {
-                    self.print(&format!("\x1b[33m⏹ interrupted {f} — tell it what to do instead\x1b[0m"));
+                    self.print(&format!(
+                        "\x1b[33m⏹ interrupted {f} — tell it what to do instead\x1b[0m"
+                    ));
                 } else if !self.input.is_empty() {
                     self.input.clear();
                 }
             }
             (KeyCode::Enter, _, true) | (KeyCode::Char('j'), true, _) => self.input.insert('\n'),
-            (KeyCode::Enter, ..) if k.modifiers.contains(KeyModifiers::SHIFT) => self.input.insert('\n'),
+            (KeyCode::Enter, ..) if k.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.input.insert('\n')
+            }
             (KeyCode::Enter, ..) => {
                 // A trailing backslash continues the line, like a shell.
                 let t = self.input.text();
@@ -432,7 +482,9 @@ impl App {
             (KeyCode::Tab, ..) => {
                 self.complete();
             }
-            (KeyCode::Backspace, _, true) | (KeyCode::Char('w'), true, _) => self.input.delete_word_back(),
+            (KeyCode::Backspace, _, true) | (KeyCode::Char('w'), true, _) => {
+                self.input.delete_word_back()
+            }
             (KeyCode::Backspace, ..) => self.input.backspace(),
             (KeyCode::Delete, ..) => self.input.delete(),
             (KeyCode::Left, true, _) | (KeyCode::Char('b'), _, true) => self.input.word_left(),
@@ -457,7 +509,9 @@ impl App {
                     self.history_next();
                 }
             }
-            (KeyCode::Char(c), false, false) | (KeyCode::Char(c), false, true) if !alt || c.is_alphanumeric() => {
+            (KeyCode::Char(c), false, false) | (KeyCode::Char(c), false, true)
+                if !alt || c.is_alphanumeric() =>
+            {
                 if !alt {
                     self.input.insert(c);
                     self.completion = 0;
@@ -512,7 +566,9 @@ impl App {
             }
             return;
         }
-        let Some(front) = self.asks.front() else { return };
+        let Some(front) = self.asks.front() else {
+            return;
+        };
         let key = match k.code {
             KeyCode::Char(c) if !ctrl => c.to_ascii_lowercase(),
             KeyCode::Enter => 'y',
@@ -524,7 +580,9 @@ impl App {
             Ask::Tool { .. } => match key {
                 'y' | '1' => self.answer_tool(Approval::Once),
                 'a' | '2' => self.answer_tool(Approval::Always),
-                'n' | '3' if k.code == KeyCode::Esc || ctrl => self.answer_tool(Approval::Deny(None)),
+                'n' | '3' if k.code == KeyCode::Esc || ctrl => {
+                    self.answer_tool(Approval::Deny(None))
+                }
                 'n' | '3' => self.feedback = Some(TextInput::default()),
                 _ => {}
             },
@@ -562,10 +620,20 @@ impl App {
     }
 
     fn answer_tool(&mut self, a: Approval) {
-        if let Some(Ask::Tool { agent, tool, summary, rule, tx, .. }) = self.asks.pop_front() {
+        if let Some(Ask::Tool {
+            agent,
+            tool,
+            summary,
+            rule,
+            tx,
+            ..
+        }) = self.asks.pop_front()
+        {
             let note = match &a {
                 Approval::Once => None,
-                Approval::Always => Some(format!("\x1b[2m  ✓ allowed {rule} for this session\x1b[0m")),
+                Approval::Always => {
+                    Some(format!("\x1b[2m  ✓ allowed {rule} for this session\x1b[0m"))
+                }
                 Approval::Deny(fb) => Some(format!(
                     "\x1b[31m  ✗ denied {tool}({}){}\x1b[0m",
                     summary.chars().take(60).collect::<String>(),
@@ -586,7 +654,11 @@ impl App {
             .iter()
             .map(|(n, a, d)| (n.to_string(), a.to_string(), d.to_string()))
             .collect();
-        v.push(("mouse".into(), "".into(), "toggle mouse capture (wheel scroll vs. text selection)".into()));
+        v.push((
+            "mouse".into(),
+            "".into(),
+            "toggle mouse capture (wheel scroll vs. text selection)".into(),
+        ));
         for c in &self.session.extensions.commands {
             v.push((c.name.clone(), String::new(), c.description.clone()));
         }
@@ -613,7 +685,10 @@ impl App {
     fn complete(&mut self) -> bool {
         let Some(p) = self.popup() else { return false };
         let (name, args, _) = &p[self.completion.min(p.len() - 1)];
-        self.input.set(&format!("/{name}{}", if args.is_empty() { "" } else { " " }));
+        self.input.set(&format!(
+            "/{name}{}",
+            if args.is_empty() { "" } else { " " }
+        ));
         self.completion = 0;
         true
     }
@@ -736,7 +811,11 @@ impl App {
         let panel_h = (panel.len() as u16).min(area.height.saturating_sub(4).max(3));
         let running = self.session.is_running(&focus);
         let spin_h = u16::from(running);
-        let popup = if self.asks.is_empty() { self.popup() } else { None };
+        let popup = if self.asks.is_empty() {
+            self.popup()
+        } else {
+            None
+        };
         let popup_h = popup.as_ref().map(|p| p.len() as u16).unwrap_or(0);
 
         let [body, spin, pop, inp, status] = Layout::vertical([
@@ -759,11 +838,20 @@ impl App {
                 .map(|(i, (n, a, d))| {
                     let sel = i == self.completion.min(p.len() - 1);
                     let st = if sel {
-                        Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD)
+                        Style::default()
+                            .fg(theme::ACCENT)
+                            .add_modifier(Modifier::BOLD)
                     } else {
                         Style::default().fg(theme::TEXT)
                     };
-                    let name = format!("  /{n}{}", if a.is_empty() { String::new() } else { format!(" {a}") });
+                    let name = format!(
+                        "  /{n}{}",
+                        if a.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" {a}")
+                        }
+                    );
                     let pad = 26usize.saturating_sub(width_of(&name)).max(1);
                     truncate_line(
                         Line::from(vec![
@@ -820,7 +908,14 @@ impl App {
             pad.extend(view);
             view = pad;
         }
-        f.render_widget(Paragraph::new(view), Rect { x: area.x + 1, width: w, ..area });
+        f.render_widget(
+            Paragraph::new(view),
+            Rect {
+                x: area.x + 1,
+                width: w,
+                ..area
+            },
+        );
         if self.scroll > 0 {
             let tag = format!(" ↓ {} lines below · pgdn ", self.scroll);
             let tw = width_of(&tag) as u16;
@@ -831,7 +926,10 @@ impl App {
                 height: 1,
             };
             f.render_widget(
-                Paragraph::new(Span::styled(tag, Style::default().fg(theme::USER_BG).bg(theme::ACCENT))),
+                Paragraph::new(Span::styled(
+                    tag,
+                    Style::default().fg(theme::USER_BG).bg(theme::ACCENT),
+                )),
                 r,
             );
         }
@@ -848,17 +946,32 @@ impl App {
         let t = (self.frame % 40) as f64 / 40.0;
         let wave = if t < 0.5 { t * 2.0 } else { 2.0 - t * 2.0 };
         let mut spans = vec![
-            Span::styled(format!(" {glyph} "), Style::default().fg(theme::gradient(wave))),
             Span::styled(
-                if th.activity.is_empty() { "Working…".to_string() } else { format!("{}…", th.activity) },
-                Style::default().fg(theme::gradient(wave)).add_modifier(Modifier::BOLD),
+                format!(" {glyph} "),
+                Style::default().fg(theme::gradient(wave)),
+            ),
+            Span::styled(
+                if th.activity.is_empty() {
+                    "Working…".to_string()
+                } else {
+                    format!("{}…", th.activity)
+                },
+                Style::default()
+                    .fg(theme::gradient(wave))
+                    .add_modifier(Modifier::BOLD),
             ),
             Span::styled(format!("  {secs}s"), Style::default().fg(theme::DIM)),
         ];
         if th.tokens > 0 {
-            spans.push(Span::styled(format!(" · {} tokens", fmt_tokens(th.tokens)), Style::default().fg(theme::DIM)));
+            spans.push(Span::styled(
+                format!(" · {} tokens", fmt_tokens(th.tokens)),
+                Style::default().fg(theme::DIM),
+            ));
         }
-        spans.push(Span::styled(" · esc to interrupt", Style::default().fg(theme::FAINT)));
+        spans.push(Span::styled(
+            " · esc to interrupt",
+            Style::default().fg(theme::FAINT),
+        ));
         truncate_line(Line::from(spans), w)
     }
 
@@ -879,8 +992,16 @@ impl App {
         }
         let focus = self.focus();
         let inner = wi.saturating_sub(4).max(4);
-        let border_style = Style::default().fg(if self.input.is_empty() { theme::FAINT } else { theme::DIM });
-        let prompt = if focus == "main" { "› ".to_string() } else { format!("→{focus} › ") };
+        let border_style = Style::default().fg(if self.input.is_empty() {
+            theme::FAINT
+        } else {
+            theme::DIM
+        });
+        let prompt = if focus == "main" {
+            "› ".to_string()
+        } else {
+            format!("→{focus} › ")
+        };
         let pw = width_of(&prompt);
         let (mut body, (cr, cc)) = if self.input.is_empty() {
             let hint = if self.session.is_running(&focus) {
@@ -888,9 +1009,16 @@ impl App {
             } else {
                 "ask anything · / for commands · @ to attach a file · # to remember"
             };
-            (vec![Line::from(Span::styled(hint, Style::default().fg(theme::FAINT)))], (0, 0))
+            (
+                vec![Line::from(Span::styled(
+                    hint,
+                    Style::default().fg(theme::FAINT),
+                ))],
+                (0, 0),
+            )
         } else {
-            self.input.layout(inner.saturating_sub(pw), Style::default().fg(theme::TEXT))
+            self.input
+                .layout(inner.saturating_sub(pw), Style::default().fg(theme::TEXT))
         };
         let max_rows = 10usize;
         let skip = (cr as usize + 1).saturating_sub(max_rows);
@@ -904,14 +1032,25 @@ impl App {
             let s = format!("─ {label} ");
             used += width_of(&s);
             top.push(Span::styled("─ ", border_style));
-            top.push(Span::styled(format!("{label} "), Style::default().fg(*c).add_modifier(Modifier::BOLD)));
+            top.push(Span::styled(
+                format!("{label} "),
+                Style::default().fg(*c).add_modifier(Modifier::BOLD),
+            ));
         }
-        top.push(Span::styled("─".repeat(wi.saturating_sub(used + 1)), border_style));
+        top.push(Span::styled(
+            "─".repeat(wi.saturating_sub(used + 1)),
+            border_style,
+        ));
         top.push(Span::styled("╮", border_style));
         let mut lines = vec![Line::from(top)];
         for (i, l) in body.into_iter().enumerate() {
             let pre = if i == 0 {
-                Span::styled(prompt.clone(), Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD))
+                Span::styled(
+                    prompt.clone(),
+                    Style::default()
+                        .fg(theme::ACCENT)
+                        .add_modifier(Modifier::BOLD),
+                )
             } else {
                 Span::raw(" ".repeat(pw))
             };
@@ -926,81 +1065,127 @@ impl App {
             format!("╰{}╯", "─".repeat(wi.saturating_sub(2))),
             border_style,
         )));
-        (lines, Some(((cr + 1) as u16, (2 + pw + cc as usize) as u16)))
+        (
+            lines,
+            Some(((cr + 1) as u16, (2 + pw + cc as usize) as u16)),
+        )
     }
 
     fn ask_panel(&self, a: &Ask, w: usize) -> Vec<Line<'static>> {
         let inner = w.saturating_sub(4).max(10);
-        let (color, title, mut body, keys): (_, String, Vec<Line<'static>>, Vec<(&str, String)>) = match a {
-            Ask::Tool { agent, tool, summary, reason, rule, preview, .. } => {
-                let mut body = vec![];
-                let who = if agent == "main" { String::new() } else { format!("[{agent}] ") };
-                body.extend(wrap(
-                    vec![
-                        Span::styled(who, Style::default().fg(theme::agent_color(agent)).add_modifier(Modifier::BOLD)),
-                        Span::styled(tool.clone(), Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD)),
-                        Span::styled(format!("({summary})"), Style::default().fg(theme::TEXT)),
-                    ],
-                    inner,
-                    vec![],
-                    vec![Span::raw("  ")],
-                ));
-                if let Some(p) = preview {
-                    let mut d = view::diff_lines(p, inner);
-                    let n = d.len();
-                    if n > 24 {
-                        d.truncate(24);
-                        d.push(Line::from(Span::styled(
-                            format!("… +{} more diff lines", n - 24),
+        let (color, title, mut body, keys): (_, String, Vec<Line<'static>>, Vec<(&str, String)>) =
+            match a {
+                Ask::Tool {
+                    agent,
+                    tool,
+                    summary,
+                    reason,
+                    rule,
+                    preview,
+                    ..
+                } => {
+                    let mut body = vec![];
+                    let who = if agent == "main" {
+                        String::new()
+                    } else {
+                        format!("[{agent}] ")
+                    };
+                    body.extend(wrap(
+                        vec![
+                            Span::styled(
+                                who,
+                                Style::default()
+                                    .fg(theme::agent_color(agent))
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(
+                                tool.clone(),
+                                Style::default()
+                                    .fg(theme::TEXT)
+                                    .add_modifier(Modifier::BOLD),
+                            ),
+                            Span::styled(format!("({summary})"), Style::default().fg(theme::TEXT)),
+                        ],
+                        inner,
+                        vec![],
+                        vec![Span::raw("  ")],
+                    ));
+                    if let Some(p) = preview {
+                        let mut d = view::diff_lines(p, inner);
+                        let n = d.len();
+                        if n > 24 {
+                            d.truncate(24);
+                            d.push(Line::from(Span::styled(
+                                format!("… +{} more diff lines", n - 24),
+                                Style::default().fg(theme::FAINT),
+                            )));
+                        }
+                        body.extend(d);
+                    }
+                    body.extend(wrap(
+                        vec![Span::styled(
+                            reason.clone(),
+                            Style::default().fg(theme::DIM),
+                        )],
+                        inner,
+                        vec![],
+                        vec![],
+                    ));
+                    let mut keys = vec![
+                        ("y", "yes".to_string()),
+                        ("a", format!("yes, always allow {rule} this session")),
+                        ("n", "no, and tell it what to do instead".to_string()),
+                    ];
+                    if self.asks.len() > 1 {
+                        keys.push(("", format!("{} more waiting", self.asks.len() - 1)));
+                    }
+                    (theme::YELLOW, "Permission required".to_string(), body, keys)
+                }
+                Ask::Plan { plan, .. } => {
+                    let mut body = markdown::render(
+                        plan.trim(),
+                        inner,
+                        Style::default().fg(theme::TEXT),
+                        vec![],
+                        vec![],
+                    );
+                    let n = body.len();
+                    if n > 30 {
+                        body.truncate(30);
+                        body.push(Line::from(Span::styled(
+                            format!(
+                                "… +{} lines (the full plan is kept in the transcript)",
+                                n - 30
+                            ),
                             Style::default().fg(theme::FAINT),
                         )));
                     }
-                    body.extend(d);
+                    (
+                        theme::ACCENT,
+                        "Ready to code? Here is the plan".to_string(),
+                        body,
+                        vec![
+                            ("a", "yes, and auto-accept edits".to_string()),
+                            ("y", "yes, ask before each edit".to_string()),
+                            ("n", "no, keep planning".to_string()),
+                        ],
+                    )
                 }
-                body.extend(wrap(
-                    vec![Span::styled(reason.clone(), Style::default().fg(theme::DIM))],
-                    inner,
-                    vec![],
-                    vec![],
-                ));
-                let mut keys = vec![
-                    ("y", "yes".to_string()),
-                    ("a", format!("yes, always allow {rule} this session")),
-                    ("n", "no, and tell it what to do instead".to_string()),
-                ];
-                if self.asks.len() > 1 {
-                    keys.push(("", format!("{} more waiting", self.asks.len() - 1)));
-                }
-                (theme::YELLOW, "Permission required".to_string(), body, keys)
-            }
-            Ask::Plan { plan, .. } => {
-                let mut body = markdown::render(plan.trim(), inner, Style::default().fg(theme::TEXT), vec![], vec![]);
-                let n = body.len();
-                if n > 30 {
-                    body.truncate(30);
-                    body.push(Line::from(Span::styled(
-                        format!("… +{} lines (the full plan is kept in the transcript)", n - 30),
-                        Style::default().fg(theme::FAINT),
-                    )));
-                }
-                (
+                Ask::Confirm { question, .. } => (
                     theme::ACCENT,
-                    "Ready to code? Here is the plan".to_string(),
-                    body,
-                    vec![
-                        ("a", "yes, and auto-accept edits".to_string()),
-                        ("y", "yes, ask before each edit".to_string()),
-                        ("n", "no, keep planning".to_string()),
-                    ],
-                )
-            }
-            Ask::Confirm { question, .. } => (
-                theme::ACCENT,
-                "Confirm".to_string(),
-                wrap(vec![Span::styled(question.clone(), Style::default().fg(theme::TEXT))], inner, vec![], vec![]),
-                vec![("y", "yes".to_string()), ("n", "no".to_string())],
-            ),
-        };
+                    "Confirm".to_string(),
+                    wrap(
+                        vec![Span::styled(
+                            question.clone(),
+                            Style::default().fg(theme::TEXT),
+                        )],
+                        inner,
+                        vec![],
+                        vec![],
+                    ),
+                    vec![("y", "yes".to_string()), ("n", "no".to_string())],
+                ),
+            };
         body.push(Line::default());
         if let Some(fb) = &self.feedback {
             body.push(Line::from(Span::styled(
@@ -1009,7 +1194,10 @@ impl App {
             )));
             let (l, _) = fb.layout(inner.saturating_sub(2), Style::default().fg(theme::TEXT));
             for (i, x) in l.into_iter().enumerate() {
-                let mut sp = vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(theme::ACCENT))];
+                let mut sp = vec![Span::styled(
+                    if i == 0 { "› " } else { "  " },
+                    Style::default().fg(theme::ACCENT),
+                )];
                 sp.extend(x.spans);
                 if i == 0 && fb.is_empty() {
                     sp.push(Span::styled("▏", Style::default().fg(theme::ACCENT)));
@@ -1019,10 +1207,16 @@ impl App {
         } else {
             for (k, d) in keys {
                 let line = if k.is_empty() {
-                    Line::from(Span::styled(format!("  {d}"), Style::default().fg(theme::FAINT)))
+                    Line::from(Span::styled(
+                        format!("  {d}"),
+                        Style::default().fg(theme::FAINT),
+                    ))
                 } else {
                     Line::from(vec![
-                        Span::styled(format!("  {k} "), Style::default().fg(color).add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!("  {k} "),
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled(d, Style::default().fg(theme::TEXT)),
                     ])
                 };
@@ -1046,7 +1240,10 @@ impl App {
             sp.push(Span::styled(" │", bs));
             out.push(Line::from(sp));
         }
-        out.push(Line::from(Span::styled(format!("╰{}╯", "─".repeat(w.saturating_sub(2))), bs)));
+        out.push(Line::from(Span::styled(
+            format!("╰{}╯", "─".repeat(w.saturating_sub(2))),
+            bs,
+        )));
         out
     }
 
@@ -1054,14 +1251,33 @@ impl App {
         let dim = Style::default().fg(theme::DIM);
         let sep = || Span::styled(" · ", Style::default().fg(theme::FAINT));
         if let Some((msg, _)) = &self.flash {
-            return Line::from(Span::styled(format!(" {msg}"), Style::default().fg(theme::YELLOW)));
+            return Line::from(Span::styled(
+                format!(" {msg}"),
+                Style::default().fg(theme::YELLOW),
+            ));
         }
         let mut left = vec![Span::styled(" ✦ ", Style::default().fg(theme::VIOLET))];
-        let model = self.session.tracker.thread(focus).map(|t| t.model).filter(|m| !m.is_empty()).unwrap_or_else(|| self.model.clone());
+        let model = self
+            .session
+            .tracker
+            .thread(focus)
+            .map(|t| t.model)
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| self.model.clone());
         left.push(Span::styled(model, Style::default().fg(theme::TEXT)));
-        if let Some(fr) = self.session.tracker.context_fraction(focus, self.context_window) {
+        if let Some(fr) = self
+            .session
+            .tracker
+            .context_fraction(focus, self.context_window)
+        {
             let pct = (fr * 100.0).round() as u32;
-            let c = if pct >= 85 { theme::RED } else if pct >= 60 { theme::YELLOW } else { theme::DIM };
+            let c = if pct >= 85 {
+                theme::RED
+            } else if pct >= 60 {
+                theme::YELLOW
+            } else {
+                theme::DIM
+            };
             left.push(sep());
             left.push(Span::styled(format!("ctx {pct}%"), Style::default().fg(c)));
         }
@@ -1093,15 +1309,28 @@ impl App {
             .filter(|(n, t)| n.as_str() != focus && t.status == "running")
             .count();
         if others > 0 {
-            right.push(Span::styled(format!("{others} agent{} busy", if others > 1 { "s" } else { "" }), dim));
+            right.push(Span::styled(
+                format!("{others} agent{} busy", if others > 1 { "s" } else { "" }),
+                dim,
+            ));
             right.push(sep());
         }
         if focus != "main" {
-            right.push(Span::styled(format!("→ {focus}"), Style::default().fg(theme::agent_color(focus))));
+            right.push(Span::styled(
+                format!("→ {focus}"),
+                Style::default().fg(theme::agent_color(focus)),
+            ));
             right.push(sep());
         }
-        let sb_c = if self.sandbox == "off" || self.sandbox == "unavailable" { theme::RED } else { theme::DIM };
-        right.push(Span::styled(format!("sandbox {}", self.sandbox), Style::default().fg(sb_c)));
+        let sb_c = if self.sandbox == "off" || self.sandbox == "unavailable" {
+            theme::RED
+        } else {
+            theme::DIM
+        };
+        right.push(Span::styled(
+            format!("sandbox {}", self.sandbox),
+            Style::default().fg(sb_c),
+        ));
         right.push(Span::raw(" "));
         let lw: usize = left.iter().map(|s| s.width()).sum();
         let rw: usize = right.iter().map(|s| s.width()).sum();
@@ -1161,7 +1390,10 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         sandbox,
         quit: false,
     };
-    app.push("", Kind::Banner(crate::banner::render(&launched.banner.borrow())));
+    app.push(
+        "",
+        Kind::Banner(crate::banner::render(&launched.banner.borrow())),
+    );
     for w in &launched.warnings {
         app.print(&format!("\x1b[33mwarning: {w}\x1b[0m"));
     }
@@ -1252,4 +1484,3 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
     );
     Ok(0)
 }
-

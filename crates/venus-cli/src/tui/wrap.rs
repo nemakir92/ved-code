@@ -170,7 +170,12 @@ mod tests {
     fn text(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect()
     }
 
@@ -186,12 +191,20 @@ mod tests {
         assert_eq!(t[0], "• the quick");
         assert!(t.iter().all(|l| width_of(l) <= 16), "{t:?}");
         assert!(t[1].starts_with("  "));
-        assert_eq!(t.join(" ").split_whitespace().filter(|w| *w != "•").count(), 9);
+        assert_eq!(
+            t.join(" ").split_whitespace().filter(|w| *w != "•").count(),
+            9
+        );
     }
 
     #[test]
     fn splits_long_words_and_newlines() {
-        let out = wrap(vec![Span::raw("abcdefghijklmnopqrstuvwxyz\nnext")], 10, vec![], vec![]);
+        let out = wrap(
+            vec![Span::raw("abcdefghijklmnopqrstuvwxyz\nnext")],
+            10,
+            vec![],
+            vec![],
+        );
         let t = text(&out);
         assert_eq!(t, vec!["abcdefghij", "klmnopqrst", "uvwxyz", "next"]);
     }

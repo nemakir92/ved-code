@@ -39,9 +39,17 @@ pub enum Flow {
 /// Built-in slash commands: (name, args hint, description). Used by /help and completion.
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("help", "", "show commands and shortcuts"),
-    ("agent", "[name]", "list agents, or switch who you are talking to"),
+    (
+        "agent",
+        "[name]",
+        "list agents, or switch who you are talking to",
+    ),
     ("team", "", "teammates and the shared task board"),
-    ("msg", "<agent> <text>", "message one agent without switching"),
+    (
+        "msg",
+        "<agent> <text>",
+        "message one agent without switching",
+    ),
     ("stop", "<name|all>", "stop a teammate"),
     ("model", "[provider/model]", "show or switch the model"),
     ("mode", "[mode]", "default | accept-edits | plan | bypass"),
@@ -49,28 +57,48 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("status", "", "version, model, key source, sandbox, cost"),
     ("cost", "", "session cost and tokens per agent"),
     ("context", "", "how full the context window is"),
-    ("compact", "[focus]", "summarise older history to free context"),
+    (
+        "compact",
+        "[focus]",
+        "summarise older history to free context",
+    ),
     ("copy", "", "copy the last response to the clipboard"),
     ("clear", "", "start a fresh conversation"),
-    ("review", "[target]", "read-only code review of your changes"),
+    (
+        "review",
+        "[target]",
+        "read-only code review of your changes",
+    ),
     ("security-review", "", "security review of pending changes"),
     ("init", "", "create or improve VENUS.md"),
     ("commit", "[notes]", "commit the current changes"),
     ("pr", "[notes]", "open a pull request"),
     ("checkpoints", "", "list file checkpoints"),
-    ("rewind", "<n>", "restore files and conversation to checkpoint n"),
+    (
+        "rewind",
+        "<n>",
+        "restore files and conversation to checkpoint n",
+    ),
     ("snapshot", "", "save a git snapshot of the working tree"),
     ("snapshots", "", "list git snapshots"),
     ("restore", "<ref>", "restore files from a git snapshot"),
     ("memory", "", "show project memory"),
-    ("remember", "<fact>", "add to project memory (or start a line with #)"),
+    (
+        "remember",
+        "<fact>",
+        "add to project memory (or start a line with #)",
+    ),
     ("todos", "", "the agent's todo list"),
     ("skills", "", "available skills"),
     ("agents", "", "available subagent types"),
     ("commands", "", "custom slash commands"),
     ("mcp", "", "connected MCP servers"),
     ("permissions", "", "active permission rules"),
-    ("allow", "<rule>", "allow a rule for this session, e.g. Bash(npm test:*)"),
+    (
+        "allow",
+        "<rule>",
+        "allow a rule for this session, e.g. Bash(npm test:*)",
+    ),
     ("sessions", "", "recent sessions in this project"),
     ("exit", "", "quit"),
 ];
@@ -297,8 +325,8 @@ impl Session {
             .settings
             .providers
             .get(&pname)
-            .map(|p| {
-                match venus_core::credentials::resolve(&pname, p.api_key_env.as_deref()) {
+            .map(
+                |p| match venus_core::credentials::resolve(&pname, p.api_key_env.as_deref()) {
                     Some((k, src)) => format!(
                         "{} {DIM}(from {}){RESET}",
                         venus_core::credentials::mask(&k),
@@ -308,8 +336,8 @@ impl Session {
                         format!("{RED}missing{RESET} — run `venus login {pname}`")
                     }
                     None => "not needed".into(),
-                }
-            })
+                },
+            )
             .unwrap_or_default();
         let sandbox = if self.skip_sandbox {
             format!("{RED}off{RESET}")
@@ -354,7 +382,10 @@ impl Session {
             return Ok(Flow::Continue);
         }
         let running = self.is_running(&focus);
-        match self.team.send(USER, &focus, self.prepare_input(line), false) {
+        match self
+            .team
+            .send(USER, &focus, self.prepare_input(line), false)
+        {
             Err(e) => ui.print(&format!("{RED}{e}{RESET}")),
             Ok(_) if running => ui.print(&format!(
                 "{DIM}↳ queued for {focus}; delivered at its next step{RESET}"
@@ -365,7 +396,8 @@ impl Session {
     }
 
     async fn command(&self, ui: &dyn Ui, name: &str, args: &str) -> Result<Flow> {
-        let busy = format!("{YELLOW}main is busy — try again when it is idle (esc interrupts it){RESET}");
+        let busy =
+            format!("{YELLOW}main is busy — try again when it is idle (esc interrupts it){RESET}");
         let ctx = &self.ctx;
         let perms = &ctx.perms;
         let tm = &self.team;
@@ -689,7 +721,9 @@ pub fn trust_gate(cli: &crate::Cli, root: &Path) -> Result<bool> {
         "{YELLOW}This project has .venus/settings.json that may run hooks, start MCP servers, or add allow-rules.{RESET}\n{}",
         loaded.warnings.iter().map(|w| format!("  • {w}")).collect::<Vec<_>>().join("\n")
     );
-    eprint!("Trust this project's settings? Review them with `venus trust` first if unsure. [y/N] ");
+    eprint!(
+        "Trust this project's settings? Review them with `venus trust` first if unsure. [y/N] "
+    );
     let _ = std::io::stderr().flush();
     let mut a = String::new();
     std::io::stdin().read_line(&mut a)?;
@@ -728,11 +762,22 @@ pub async fn launch(
         tr.on_event(&e);
         sink(e);
     });
-    let mut opts = crate::options(cli, cwd, approver, events, venus_core::tools::Cancel::default());
+    let mut opts = crate::options(
+        cli,
+        cwd,
+        approver,
+        events,
+        venus_core::tools::Cancel::default(),
+    );
     opts.trust_project = trust;
     let rt = venus_core::build(opts).await?;
 
-    let sid = rt.agent.session.as_ref().map(|s| s.id.clone()).unwrap_or_default();
+    let sid = rt
+        .agent
+        .session
+        .as_ref()
+        .map(|s| s.id.clone())
+        .unwrap_or_default();
     let mode_s = format!("{:?}", rt.agent.perms().mode())
         .to_lowercase()
         .replace("acceptedits", "accept-edits");
@@ -774,7 +819,8 @@ pub async fn launch(
     let ctx = agent.ctx.clone();
     let tool_names: Vec<String> = agent.tools.iter().map(|x| x.name()).collect();
     let agent = Arc::new(tokio::sync::Mutex::new(agent));
-    let main_actor = venus_core::team::spawn_actor(team.clone(), agent.clone(), LEAD.to_string(), None);
+    let main_actor =
+        venus_core::team::spawn_actor(team.clone(), agent.clone(), LEAD.to_string(), None);
     let session = Session {
         agent,
         team,
@@ -792,7 +838,9 @@ pub async fn launch(
         first = session.prepare_input(initial);
     }
     for p in &cli.image {
-        first.push(ContentBlock::Image { image: load_image(p)? });
+        first.push(ContentBlock::Image {
+            image: load_image(p)?,
+        });
     }
     if !first.is_empty() {
         let _ = session.team.send(USER, LEAD, first, false);

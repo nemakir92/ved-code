@@ -90,7 +90,13 @@ impl Entry {
     }
 
     /// Lines for this entry at `width`. Running tools animate, so they're never cached.
-    pub fn lines(&mut self, width: u16, focus: &str, expand: bool, frame: usize) -> Vec<Line<'static>> {
+    pub fn lines(
+        &mut self,
+        width: u16,
+        focus: &str,
+        expand: bool,
+        frame: usize,
+    ) -> Vec<Line<'static>> {
         let full = self.show(focus) == Show::Full;
         let key = Key {
             width,
@@ -135,12 +141,24 @@ impl Entry {
         let mut spans = self.tag();
         match &self.kind {
             Kind::Assistant(t) => spans.push(Span::styled(
-                t.lines().find(|l| !l.trim().is_empty()).unwrap_or("").to_string(),
+                t.lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .to_string(),
                 dim,
             )),
-            Kind::Tool { name, summary, is_error, output, .. } => {
+            Kind::Tool {
+                name,
+                summary,
+                is_error,
+                output,
+                ..
+            } => {
                 if *is_error {
-                    spans.push(Span::styled(format!("✗ {name} failed"), Style::default().fg(theme::RED)));
+                    spans.push(Span::styled(
+                        format!("✗ {name} failed"),
+                        Style::default().fg(theme::RED),
+                    ));
                 } else if output.is_none() {
                     spans.push(Span::styled(format!("⏺ {name}({summary})"), dim));
                 } else {
@@ -175,7 +193,10 @@ impl Entry {
                 let lines = wrap(
                     vec![Span::styled(text.clone(), bg)],
                     w.saturating_sub(1),
-                    vec![Span::styled("› ", bg.fg(theme::ACCENT).add_modifier(Modifier::BOLD))],
+                    vec![Span::styled(
+                        "› ",
+                        bg.fg(theme::ACCENT).add_modifier(Modifier::BOLD),
+                    )],
                     vec![Span::styled("  ", bg)],
                 );
                 lines
@@ -191,15 +212,31 @@ impl Entry {
             Kind::Assistant(text) => {
                 let mut first = self.tag();
                 first.push(Span::styled("✦ ", Style::default().fg(theme::VIOLET)));
-                let rest = vec![Span::raw(" ".repeat(width_of(
-                    &first.iter().map(|s| s.content.to_string()).collect::<String>(),
-                )))];
-                markdown::render(text.trim(), w, Style::default().fg(theme::TEXT), first, rest)
+                let rest = vec![Span::raw(
+                    " ".repeat(width_of(
+                        &first
+                            .iter()
+                            .map(|s| s.content.to_string())
+                            .collect::<String>(),
+                    )),
+                )];
+                markdown::render(
+                    text.trim(),
+                    w,
+                    Style::default().fg(theme::TEXT),
+                    first,
+                    rest,
+                )
             }
             Kind::Plan(text) => {
                 let mut v = vec![Line::from(vec![
                     Span::styled("◆ ", Style::default().fg(theme::ACCENT)),
-                    Span::styled("Proposed plan", Style::default().fg(theme::ACCENT).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "Proposed plan",
+                        Style::default()
+                            .fg(theme::ACCENT)
+                            .add_modifier(Modifier::BOLD),
+                    ),
                 ])];
                 v.extend(markdown::render(
                     text.trim(),
@@ -229,15 +266,26 @@ impl Entry {
                 };
                 let mut head = self.tag();
                 head.push(Span::styled(format!("{dot} "), dot_style));
-                head.push(Span::styled(name.clone(), Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD)));
+                head.push(Span::styled(
+                    name.clone(),
+                    Style::default()
+                        .fg(theme::TEXT)
+                        .add_modifier(Modifier::BOLD),
+                ));
                 if !summary.is_empty() {
                     head.push(Span::styled(format!("({summary})"), dim));
                 }
                 let secs = took.unwrap_or_else(|| started.elapsed()).as_secs_f64();
                 if output.is_none() && secs >= 1.0 {
-                    head.push(Span::styled(format!("  {secs:.0}s"), Style::default().fg(theme::FAINT)));
+                    head.push(Span::styled(
+                        format!("  {secs:.0}s"),
+                        Style::default().fg(theme::FAINT),
+                    ));
                 } else if secs >= 2.0 {
-                    head.push(Span::styled(format!("  {secs:.1}s"), Style::default().fg(theme::FAINT)));
+                    head.push(Span::styled(
+                        format!("  {secs:.1}s"),
+                        Style::default().fg(theme::FAINT),
+                    ));
                 }
                 let mut v = vec![truncate_line(Line::from(head), w)];
                 if let Some(o) = output {
@@ -252,14 +300,27 @@ impl Entry {
                 ])];
                 for (status, text) in items {
                     let (mark, st) = match status.as_str() {
-                        "completed" => ("☒", Style::default().fg(theme::DIM).add_modifier(Modifier::CROSSED_OUT)),
-                        "in_progress" => ("◐", Style::default().fg(theme::TEXT).add_modifier(Modifier::BOLD)),
+                        "completed" => (
+                            "☒",
+                            Style::default()
+                                .fg(theme::DIM)
+                                .add_modifier(Modifier::CROSSED_OUT),
+                        ),
+                        "in_progress" => (
+                            "◐",
+                            Style::default()
+                                .fg(theme::TEXT)
+                                .add_modifier(Modifier::BOLD),
+                        ),
                         _ => ("☐", Style::default().fg(theme::TEXT)),
                     };
                     v.extend(wrap(
                         vec![Span::styled(text.clone(), st)],
                         w,
-                        vec![Span::styled(format!("  {mark} "), st.remove_modifier(Modifier::CROSSED_OUT))],
+                        vec![Span::styled(
+                            format!("  {mark} "),
+                            st.remove_modifier(Modifier::CROSSED_OUT),
+                        )],
                         vec![Span::raw("    ")],
                     ));
                 }
@@ -269,7 +330,10 @@ impl Entry {
                 let mut first = self.tag();
                 first.push(Span::styled("  ✗ ", Style::default().fg(theme::RED)));
                 wrap(
-                    vec![Span::styled(format!("{tool}: {reason}"), Style::default().fg(theme::RED))],
+                    vec![Span::styled(
+                        format!("{tool}: {reason}"),
+                        Style::default().fg(theme::RED),
+                    )],
                     w,
                     first,
                     vec![Span::raw("    ")],
@@ -277,9 +341,17 @@ impl Entry {
             }
             Kind::Message { from, to, text } => {
                 let who = |n: &str| -> Span<'static> {
-                    let c = if n == "main" || n == "you" || n == "user" { theme::TEXT } else { theme::agent_color(n) };
+                    let c = if n == "main" || n == "you" || n == "user" {
+                        theme::TEXT
+                    } else {
+                        theme::agent_color(n)
+                    };
                     Span::styled(
-                        if n == "user" { "you".to_string() } else { n.to_string() },
+                        if n == "user" {
+                            "you".to_string()
+                        } else {
+                            n.to_string()
+                        },
                         Style::default().fg(c).add_modifier(Modifier::BOLD),
                     )
                 };
@@ -300,17 +372,34 @@ impl Entry {
                     }
                     s
                 };
-                let st = if to_user { Style::default().fg(theme::TEXT) } else { dim };
-                if to_user {
-                    v.extend(markdown::render(&body, w, st, vec![Span::raw("  ")], vec![Span::raw("  ")]));
+                let st = if to_user {
+                    Style::default().fg(theme::TEXT)
                 } else {
-                    v.extend(wrap(vec![Span::styled(body, st)], w, vec![Span::raw("  ")], vec![Span::raw("  ")]));
+                    dim
+                };
+                if to_user {
+                    v.extend(markdown::render(
+                        &body,
+                        w,
+                        st,
+                        vec![Span::raw("  ")],
+                        vec![Span::raw("  ")],
+                    ));
+                } else {
+                    v.extend(wrap(
+                        vec![Span::styled(body, st)],
+                        w,
+                        vec![Span::raw("  ")],
+                        vec![Span::raw("  ")],
+                    ));
                 }
                 v
             }
             Kind::Ansi(s) => {
                 use ansi_to_tui::IntoText;
-                let text = s.into_text().unwrap_or_else(|_| ratatui::text::Text::from(s.clone()));
+                let text = s
+                    .into_text()
+                    .unwrap_or_else(|_| ratatui::text::Text::from(s.clone()));
                 text.lines
                     .into_iter()
                     .flat_map(|l| wrap(l.spans, w, vec![], vec![Span::raw("  ")]))
@@ -329,7 +418,10 @@ fn tool_output(name: &str, o: &str, is_error: bool, w: usize, expand: bool) -> V
     let rest = vec![Span::raw("     ")];
     let body = o.trim_end();
     if body.is_empty() {
-        return vec![Line::from(vec![first[0].clone(), Span::styled("(no output)", dim)])];
+        return vec![Line::from(vec![
+            first[0].clone(),
+            Span::styled("(no output)", dim),
+        ])];
     }
     let is_diff = matches!(name, "Edit" | "Write" | "MultiEdit") && !is_error;
     let all: Vec<&str> = body.lines().collect();
@@ -359,8 +451,17 @@ fn tool_output(name: &str, o: &str, is_error: bool, w: usize, expand: bool) -> V
             }
             v.push(Line::from(sp));
         } else {
-            let st = if is_error { Style::default().fg(theme::RED) } else { dim };
-            v.extend(wrap(vec![Span::styled(l.to_string(), st)], w, pre, rest.clone()));
+            let st = if is_error {
+                Style::default().fg(theme::RED)
+            } else {
+                dim
+            };
+            v.extend(wrap(
+                vec![Span::styled(l.to_string(), st)],
+                w,
+                pre,
+                rest.clone(),
+            ));
         }
     }
     if all.len() > shown.len() {
@@ -378,11 +479,22 @@ fn tool_output(name: &str, o: &str, is_error: bool, w: usize, expand: bool) -> V
 /// Style for one unified-diff line.
 pub fn diff_style(l: &str) -> (Style, String) {
     if l.starts_with("@@") {
-        (Style::default().fg(theme::ACCENT).add_modifier(Modifier::DIM), l.to_string())
+        (
+            Style::default()
+                .fg(theme::ACCENT)
+                .add_modifier(Modifier::DIM),
+            l.to_string(),
+        )
     } else if l.starts_with('+') && !l.starts_with("+++") {
-        (Style::default().fg(theme::GREEN).bg(theme::ADD_BG), l.to_string())
+        (
+            Style::default().fg(theme::GREEN).bg(theme::ADD_BG),
+            l.to_string(),
+        )
     } else if l.starts_with('-') && !l.starts_with("---") {
-        (Style::default().fg(theme::RED).bg(theme::DEL_BG), l.to_string())
+        (
+            Style::default().fg(theme::RED).bg(theme::DEL_BG),
+            l.to_string(),
+        )
     } else {
         (Style::default().fg(theme::DIM), l.to_string())
     }

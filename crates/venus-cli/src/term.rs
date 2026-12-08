@@ -10,10 +10,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+use crate::tracker::short_input;
 use tokio::sync::{mpsc, oneshot};
 use venus_core::security::permissions::PermissionMode;
 use venus_core::tools::{Approval, Approver};
-use crate::tracker::short_input;
 use venus_core::types::AgentEvent;
 
 pub const DIM: &str = "\x1b[2m";
@@ -509,7 +509,10 @@ impl crate::session::Ui for Term {
     fn set_focus(&self, agent: &str) {
         *self.focus.lock().unwrap() = agent.to_string();
         let hist = self.history(agent, 30);
-        self.print(&format!("{CYAN}━━ {agent} ━━{RESET} {DIM}(last {} entries){RESET}", hist.len()));
+        self.print(&format!(
+            "{CYAN}━━ {agent} ━━{RESET} {DIM}(last {} entries){RESET}",
+            hist.len()
+        ));
         for h in hist {
             self.print(&h);
         }

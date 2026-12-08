@@ -114,7 +114,9 @@ impl PathPolicy {
         let creds = crate::credentials::file_path();
         let creds = std::fs::canonicalize(&creds).unwrap_or(creds);
         if p == creds {
-            return PathVerdict::Deny("Venus's stored API keys are never readable by the agent".into());
+            return PathVerdict::Deny(
+                "Venus's stored API keys are never readable by the agent".into(),
+            );
         }
         if self.under_any(
             p,

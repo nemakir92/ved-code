@@ -71,8 +71,14 @@ pub trait Approver: Send + Sync {
     /// Like `approve_tool`, with a preview of the change (e.g. a diff) when the tool has one.
     /// Front-ends that can show it override this; the default ignores the preview.
     async fn approve_tool_with_preview(&self, req: ApprovalRequest<'_>) -> Approval {
-        self.approve_tool(req.agent, req.tool, req.summary, req.reason, req.always_rule)
-            .await
+        self.approve_tool(
+            req.agent,
+            req.tool,
+            req.summary,
+            req.reason,
+            req.always_rule,
+        )
+        .await
     }
 }
 

@@ -12,13 +12,28 @@ use venus_core::credentials::{self, KeySource};
 
 /// Providers that take an API key, with where to get one.
 pub const KEYED: &[(&str, &str, &str)] = &[
-    ("anthropic", "Anthropic (Claude)", "https://console.anthropic.com/settings/keys"),
-    ("openai", "OpenAI (GPT)", "https://platform.openai.com/api-keys"),
-    ("openrouter", "OpenRouter (many models)", "https://openrouter.ai/settings/keys"),
+    (
+        "anthropic",
+        "Anthropic (Claude)",
+        "https://console.anthropic.com/settings/keys",
+    ),
+    (
+        "openai",
+        "OpenAI (GPT)",
+        "https://platform.openai.com/api-keys",
+    ),
+    (
+        "openrouter",
+        "OpenRouter (many models)",
+        "https://openrouter.ai/settings/keys",
+    ),
 ];
 
 pub fn key_url(provider: &str) -> Option<&'static str> {
-    KEYED.iter().find(|(p, ..)| *p == provider).map(|(_, _, u)| *u)
+    KEYED
+        .iter()
+        .find(|(p, ..)| *p == provider)
+        .map(|(_, _, u)| *u)
 }
 
 /// User + defaults (project settings can't redirect where keys are sent).
@@ -41,11 +56,19 @@ pub fn prompt_line(q: &str) -> Result<String> {
 pub fn choose(title: &str, items: &[String], default: usize) -> Result<usize> {
     eprintln!("{BOLD}{title}{RESET}");
     for (i, it) in items.iter().enumerate() {
-        let mark = if i == default { format!("{CYAN}›{RESET}") } else { " ".into() };
+        let mark = if i == default {
+            format!("{CYAN}›{RESET}")
+        } else {
+            " ".into()
+        };
         eprintln!(" {mark} {BOLD}{}{RESET}. {it}", i + 1);
     }
     loop {
-        let a = prompt_line(&format!("{DIM}choose 1-{} [{}]:{RESET} ", items.len(), default + 1))?;
+        let a = prompt_line(&format!(
+            "{DIM}choose 1-{} [{}]:{RESET} ",
+            items.len(),
+            default + 1
+        ))?;
         if a.is_empty() {
             return Ok(default);
         }
@@ -71,7 +94,9 @@ pub async fn verify(cfg: &ProviderConfig, key: &str) -> Check {
         return Check::Unknown("no base URL configured".into());
     };
     let base = base.trim_end_matches('/');
-    let client = match venus_core::net::client_builder().and_then(|b| Ok(b.timeout(Duration::from_secs(15)).build()?)) {
+    let client = match venus_core::net::client_builder()
+        .and_then(|b| Ok(b.timeout(Duration::from_secs(15)).build()?))
+    {
         Ok(c) => c,
         Err(e) => return Check::Unknown(format!("{e:#}")),
     };
@@ -82,12 +107,20 @@ pub async fn verify(cfg: &ProviderConfig, key: &str) -> Check {
             .header("anthropic-version", "2023-06-01"),
         _ => client.get(format!("{base}/models")).bearer_auth(key),
     };
-    let rb = cfg.extra_headers.iter().fold(rb, |rb, (k, v)| rb.header(k, v));
+    let rb = cfg
+        .extra_headers
+        .iter()
+        .fold(rb, |rb, (k, v)| rb.header(k, v));
     match rb.send().await {
         Ok(r) if r.status().is_success() => {
             // OpenRouter's /models is public; check the key on its auth endpoint too.
             if base.contains("openrouter.ai") {
-                if let Ok(r2) = client.get(format!("{base}/key")).bearer_auth(key).send().await {
+                if let Ok(r2) = client
+                    .get(format!("{base}/key"))
+                    .bearer_auth(key)
+                    .send()
+                    .await
+                {
                     if r2.status() == 401 || r2.status() == 403 {
                         return Check::Invalid("the key was rejected (HTTP 401)".into());
                     }
@@ -95,9 +128,10 @@ pub async fn verify(cfg: &ProviderConfig, key: &str) -> Check {
             }
             Check::Valid
         }
-        Ok(r) if r.status() == 401 || r.status() == 403 => {
-            Check::Invalid(format!("the key was rejected (HTTP {})", r.status().as_u16()))
-        }
+        Ok(r) if r.status() == 401 || r.status() == 403 => Check::Invalid(format!(
+            "the key was rejected (HTTP {})",
+            r.status().as_u16()
+        )),
         Ok(r) => Check::Unknown(format!("unexpected HTTP {}", r.status().as_u16())),
         Err(e) => {
             let mut m = format!("{e}");
@@ -124,7 +158,10 @@ fn read_secret(prompt: &str) -> Result<String> {
 fn where_label(src: KeySource) -> String {
     match src {
         KeySource::Keychain => "your system keychain".into(),
-        KeySource::File => format!("{} (readable only by you)", credentials::file_path().display()),
+        KeySource::File => format!(
+            "{} (readable only by you)",
+            credentials::file_path().display()
+        ),
         KeySource::Env => "the environment".into(),
     }
 }
@@ -134,7 +171,17 @@ pub async fn login_provider(provider: &str, settings: &Settings) -> Result<bool>
     let cfg = settings
         .providers
         .get(provider)
-        .with_context(|| format!("unknown provider '{provider}'. Known: {}", settings.providers.keys().cloned().collect::<Vec<_>>().join(", ")))?
+        .with_context(|| {
+            format!(
+                "unknown provider '{provider}'. Known: {}",
+                settings
+                    .providers
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?
         .clone();
     if cfg.kind == ProviderKind::Mock {
         bail!("the mock provider needs no key");
@@ -145,7 +192,11 @@ pub async fn login_provider(provider: &str, settings: &Settings) -> Result<bool>
             eprintln!("Create a key at {CYAN}{u}{RESET}");
         }
         if let Some((k, src)) = credentials::stored(provider) {
-            eprintln!("{DIM}A key is already stored ({} in {}); a new one replaces it.{RESET}", credentials::mask(&k), src.label());
+            eprintln!(
+                "{DIM}A key is already stored ({} in {}); a new one replaces it.{RESET}",
+                credentials::mask(&k),
+                src.label()
+            );
         }
     }
     let mut tries = 0;
@@ -176,7 +227,8 @@ pub async fn login_provider(provider: &str, settings: &Settings) -> Result<bool>
             }
             Check::Unknown(m) => {
                 eprintln!("{YELLOW}couldn't verify: {m}{RESET}");
-                if interactive && !prompt_line("Save it anyway? [y/N] ")?.eq_ignore_ascii_case("y") {
+                if interactive && !prompt_line("Save it anyway? [y/N] ")?.eq_ignore_ascii_case("y")
+                {
                     return Ok(false);
                 }
             }
@@ -208,7 +260,11 @@ pub async fn login(provider: Option<String>) -> Result<i32> {
             p.to_string()
         }
     };
-    Ok(if login_provider(&provider, &settings).await? { 0 } else { 1 })
+    Ok(if login_provider(&provider, &settings).await? {
+        0
+    } else {
+        1
+    })
 }
 
 pub fn logout(provider: Option<String>) -> Result<i32> {
@@ -236,12 +292,23 @@ pub fn status() -> Result<i32> {
     println!("{BOLD}API keys{RESET}  {DIM}(environment variables win over stored keys){RESET}");
     for (name, cfg) in &settings.providers {
         let state = credentials::resolve(name, cfg.api_key_env.as_deref());
-        if !venus_core::providers::key_required(name, cfg) && cfg.api_key_env.is_none() && state.is_none() {
+        if !venus_core::providers::key_required(name, cfg)
+            && cfg.api_key_env.is_none()
+            && state.is_none()
+        {
             continue;
         }
-        let mark = if *name == active { format!("{CYAN}›{RESET}") } else { " ".into() };
+        let mark = if *name == active {
+            format!("{CYAN}›{RESET}")
+        } else {
+            " ".into()
+        };
         let state = match state {
-            Some((k, src)) => format!("{GREEN}✓{RESET} {} {DIM}from {}{RESET}", credentials::mask(&k), src.label()),
+            Some((k, src)) => format!(
+                "{GREEN}✓{RESET} {} {DIM}from {}{RESET}",
+                credentials::mask(&k),
+                src.label()
+            ),
             None if venus_core::providers::key_required(name, cfg) => {
                 format!("{DIM}not set — venus login {name}{RESET}")
             }
@@ -249,6 +316,9 @@ pub fn status() -> Result<i32> {
         };
         println!(" {mark} {name:<11} {state}");
     }
-    println!("{DIM}stored keys: OS keychain, or {}{RESET}", credentials::file_path().display());
+    println!(
+        "{DIM}stored keys: OS keychain, or {}{RESET}",
+        credentials::file_path().display()
+    );
     Ok(0)
 }

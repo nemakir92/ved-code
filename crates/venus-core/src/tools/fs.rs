@@ -239,7 +239,10 @@ impl Tool for EditTool {
     fn preview(&self, input: &Value, ctx: &ToolCtx) -> Option<String> {
         let path = ctx.resolve(s(input, "file_path")?);
         let (old_s, new_s) = (s(input, "old_string")?, s(input, "new_string")?);
-        let all = input.get("replace_all").and_then(|v| v.as_bool()).unwrap_or(false);
+        let all = input
+            .get("replace_all")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
         let text = std::fs::read_to_string(&path).ok()?;
         if old_s.is_empty() || !text.contains(old_s) {
             return None;

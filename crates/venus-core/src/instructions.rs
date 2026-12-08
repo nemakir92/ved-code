@@ -36,10 +36,13 @@ fn read_capped(p: &Path) -> Option<String> {
 
 pub fn instruction_files(project_root: &Path, cwd: &Path) -> Vec<(PathBuf, String)> {
     let mut out = vec![];
-    let user = [venus_home().join("VENUS.md"), venus_home().join("VECTOR.md")]
-        .into_iter()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| venus_home().join("VENUS.md"));
+    let user = [
+        venus_home().join("VENUS.md"),
+        venus_home().join("VECTOR.md"),
+    ]
+    .into_iter()
+    .find(|p| p.exists())
+    .unwrap_or_else(|| venus_home().join("VENUS.md"));
     if let Some(s) = read_capped(&user) {
         out.push((user, s));
     }

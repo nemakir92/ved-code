@@ -66,7 +66,9 @@ pub fn assess(cmd: &str) -> CmdRisk {
     // Venus's stored API keys: never, in any mode. (The sandbox also hides the directory.)
     let cred = crate::credentials::file_path();
     if CREDS.is_match(cmd) || cmd.contains(&*cred.to_string_lossy()) {
-        return CmdRisk::Block("blocked: Venus's stored API keys are never readable by the agent".into());
+        return CmdRisk::Block(
+            "blocked: Venus's stored API keys are never readable by the agent".into(),
+        );
     }
     for (re, why) in BLOCK.iter() {
         if re.is_match(cmd) {

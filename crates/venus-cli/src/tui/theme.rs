@@ -35,9 +35,17 @@ pub fn agent_color(name: &str) -> Color {
 
 /// Interpolate along the brand gradient (t in 0..1).
 pub fn gradient(t: f64) -> Color {
-    let stops = [(34.0, 211.0, 238.0), (167.0, 139.0, 250.0), (244.0, 114.0, 182.0)];
+    let stops = [
+        (34.0, 211.0, 238.0),
+        (167.0, 139.0, 250.0),
+        (244.0, 114.0, 182.0),
+    ];
     let t = t.clamp(0.0, 1.0) * 2.0;
-    let (a, b, f) = if t < 1.0 { (stops[0], stops[1], t) } else { (stops[1], stops[2], t - 1.0) };
+    let (a, b, f) = if t < 1.0 {
+        (stops[0], stops[1], t)
+    } else {
+        (stops[1], stops[2], t - 1.0)
+    };
     let m = |x: f64, y: f64| (x + (y - x) * f).round() as u8;
     Color::Rgb(m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }

@@ -33,11 +33,20 @@ pub fn highlight(code: &str, lang: &str) -> Vec<Vec<Span<'static>>> {
     let syntax = (!lang.is_empty())
         .then(|| ss.find_syntax_by_token(lang))
         .flatten()
-        .or_else(|| code.lines().next().and_then(|l| ss.find_syntax_by_first_line(l)));
+        .or_else(|| {
+            code.lines()
+                .next()
+                .and_then(|l| ss.find_syntax_by_first_line(l))
+        });
     let Some(syntax) = syntax else {
         return code
             .lines()
-            .map(|l| vec![Span::styled(l.to_string(), Style::default().fg(theme::CODE))])
+            .map(|l| {
+                vec![Span::styled(
+                    l.to_string(),
+                    Style::default().fg(theme::CODE),
+                )]
+            })
             .collect();
     };
     let mut h = HighlightLines::new(syntax, code_theme());
@@ -49,7 +58,10 @@ pub fn highlight(code: &str, lang: &str) -> Vec<Vec<Span<'static>>> {
                 .map(|(st, text)| {
                     let c = st.foreground;
                     let mut s = Style::default().fg(Color::Rgb(c.r, c.g, c.b));
-                    if st.font_style.contains(syntect::highlighting::FontStyle::BOLD) {
+                    if st
+                        .font_style
+                        .contains(syntect::highlighting::FontStyle::BOLD)
+                    {
                         s = s.add_modifier(Modifier::BOLD);
                     }
                     Span::styled(text.trim_end_matches(['\n', '\r']).to_string(), s)
@@ -115,10 +127,7 @@ impl R {
         let (mf, mr) = match self.marker.take() {
             Some(m) => {
                 let pad = " ".repeat(width_of(&m));
-                (
-                    format!("{indent}{m}"),
-                    format!("{indent}{pad}"),
-                )
+                (format!("{indent}{m}"), format!("{indent}{pad}"))
             }
             None if depth > 0 => {
                 let pad = "  ".repeat(depth);
@@ -183,14 +192,22 @@ impl R {
         let (f, r) = self.prefixes();
         let pad = Span::styled("  ", Style::default());
         let hl = highlight(code, lang);
-        let label = (!lang.is_empty()).then(|| lang.split([',', ' ']).next().unwrap_or("").to_string());
+        let label =
+            (!lang.is_empty()).then(|| lang.split([',', ' ']).next().unwrap_or("").to_string());
         if let Some(l) = label.filter(|l| !l.is_empty()) {
             let mut head = f.clone();
-            head.push(Span::styled(format!("  {l}"), Style::default().fg(theme::DIM)));
+            head.push(Span::styled(
+                format!("  {l}"),
+                Style::default().fg(theme::DIM),
+            ));
             self.out.push(Line::from(head));
         }
         for (i, spans) in hl.into_iter().enumerate() {
-            let mut first = if i == 0 && self.out.is_empty() { f.clone() } else { r.clone() };
+            let mut first = if i == 0 && self.out.is_empty() {
+                f.clone()
+            } else {
+                r.clone()
+            };
             first.push(pad.clone());
             let mut cont = r.clone();
             cont.push(Span::raw("    "));
@@ -217,7 +234,12 @@ impl R {
             }
         }
         let (prefix, _) = self.prefixes();
-        let avail = self.width.saturating_sub(width_of(&prefix.iter().map(|s| s.content.to_string()).collect::<String>()));
+        let avail = self.width.saturating_sub(width_of(
+            &prefix
+                .iter()
+                .map(|s| s.content.to_string())
+                .collect::<String>(),
+        ));
         let sep = 3; // " │ "
         let total: usize = widths.iter().sum::<usize>() + sep * (cols - 1);
         if total > avail && avail > cols * 4 {
@@ -348,7 +370,11 @@ pub fn render(
                 }
                 Tag::Table(_) => {
                     r.flush();
-                    r.table = Some(Table { rows: vec![], header_rows: 0, in_head: false });
+                    r.table = Some(Table {
+                        rows: vec![],
+                        header_rows: 0,
+                        in_head: false,
+                    });
                 }
                 Tag::TableHead => {
                     if let Some(t) = &mut r.table {
@@ -399,9 +425,18 @@ pub fn render(
                 TagEnd::Link => {
                     r.styles.pop();
                     if let Some(url) = r.link.take() {
-                        let shown: String = r.cur.iter().rev().take(1).map(|s| s.content.to_string()).collect();
+                        let shown: String = r
+                            .cur
+                            .iter()
+                            .rev()
+                            .take(1)
+                            .map(|s| s.content.to_string())
+                            .collect();
                         if !url.is_empty() && shown.trim() != url && !url.starts_with('#') {
-                            r.cur.push(Span::styled(format!(" ({url})"), Style::default().fg(theme::DIM)));
+                            r.cur.push(Span::styled(
+                                format!(" ({url})"),
+                                Style::default().fg(theme::DIM),
+                            ));
                         }
                     }
                 }
@@ -473,7 +508,12 @@ mod tests {
     fn plain(lines: &[Line]) -> Vec<String> {
         lines
             .iter()
-            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>())
+            .map(|l| {
+                l.spans
+                    .iter()
+                    .map(|s| s.content.as_ref())
+                    .collect::<String>()
+            })
             .collect()
     }
 
@@ -489,7 +529,9 @@ mod tests {
         assert!(out.iter().any(|l| l == "2. second"));
         assert!(out.iter().any(|l| l.contains("fn main() {}")));
         assert!(out.iter().any(|l| l.starts_with("│ quoted")));
-        assert!(out.iter().any(|l| l.contains("a") && l.contains("│") && l.contains("b")));
+        assert!(out
+            .iter()
+            .any(|l| l.contains("a") && l.contains("│") && l.contains("b")));
         assert!(out.iter().all(|l| width_of(l) <= 60));
     }
 

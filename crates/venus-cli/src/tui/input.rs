@@ -220,7 +220,11 @@ mod tests {
         assert_eq!(cur, (1, 3));
         t.set("abcde");
         let (lines, cur) = t.layout(5, Style::default());
-        assert_eq!(lines.len(), 2, "cursor after a full line moves to the next row");
+        assert_eq!(
+            lines.len(),
+            2,
+            "cursor after a full line moves to the next row"
+        );
         assert_eq!(cur, (1, 0));
     }
 }

@@ -176,7 +176,10 @@ mod tests {
 
     #[test]
     fn masking() {
-        assert_eq!(mask("sk-ant-api03-abcdefghijklmnop-x9Qa"), "sk-ant-api…x9Qa");
+        assert_eq!(
+            mask("sk-ant-api03-abcdefghijklmnop-x9Qa"),
+            "sk-ant-api…x9Qa"
+        );
         assert_eq!(mask("short"), "•••••");
     }
 }

@@ -191,23 +191,27 @@ async fn run_headless(cli: &Cli, cwd: PathBuf, prompt: String) -> Result<i32> {
     let events: venus_core::tools::EventSink = Arc::new(move |e: AgentEvent| {
         tr.on_event(&e);
         match fmt {
-        OutputFormat::StreamJson => println!("{}", serde_json::to_string(&e).unwrap_or_default()),
-        OutputFormat::Text => match &e {
-            AgentEvent::Notice { message } => eprintln!("! {message}"),
-            AgentEvent::PermissionDenied { tool, reason, .. } => eprintln!("✗ {tool}: {reason}"),
-            AgentEvent::ToolStart { agent, name, .. } => {
-                if agent == "main" {
-                    eprintln!("● {name}")
-                } else {
-                    eprintln!("● [{agent}] {name}")
+            OutputFormat::StreamJson => {
+                println!("{}", serde_json::to_string(&e).unwrap_or_default())
+            }
+            OutputFormat::Text => match &e {
+                AgentEvent::Notice { message } => eprintln!("! {message}"),
+                AgentEvent::PermissionDenied { tool, reason, .. } => {
+                    eprintln!("✗ {tool}: {reason}")
                 }
-            }
-            AgentEvent::TeamMessage { from, to, text } => {
-                eprintln!("✉ {from} → {to}: {}", text.lines().next().unwrap_or(""))
-            }
-            _ => {}
-        },
-        OutputFormat::Json => {}
+                AgentEvent::ToolStart { agent, name, .. } => {
+                    if agent == "main" {
+                        eprintln!("● {name}")
+                    } else {
+                        eprintln!("● [{agent}] {name}")
+                    }
+                }
+                AgentEvent::TeamMessage { from, to, text } => {
+                    eprintln!("✉ {from} → {to}: {}", text.lines().next().unwrap_or(""))
+                }
+                _ => {}
+            },
+            OutputFormat::Json => {}
         }
     });
     let cancel = Cancel::default();
@@ -301,7 +305,11 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     println!("providers:");
     for (name, p) in &s.providers {
         let key = match venus_core::credentials::resolve(name, p.api_key_env.as_deref()) {
-            Some((k, src)) => format!("✓ {} from {}", venus_core::credentials::mask(&k), src.label()),
+            Some((k, src)) => format!(
+                "✓ {} from {}",
+                venus_core::credentials::mask(&k),
+                src.label()
+            ),
             None if venus_core::providers::key_required(name, p) => {
                 format!("✗ no key — venus login {name}")
             }

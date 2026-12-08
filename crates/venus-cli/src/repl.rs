@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::session::{launch, Flow, Ui};
-use crate::term::{render_event, Input, Term, TermApprover, BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, YELLOW};
+use crate::term::{
+    render_event, Input, Term, TermApprover, BOLD, CYAN, DIM, GREEN, MAGENTA, RED, RESET, YELLOW,
+};
 use crate::Cli;
 use venus_core::security::permissions::PermissionMode;
 use venus_core::types::AgentEvent;
@@ -37,18 +39,32 @@ pub async fn run(cli: &Cli, cwd: PathBuf, initial: String) -> Result<i32> {
         };
         let pend = t.pending_count();
         let pend_s = if pend > 0 {
-            format!("{YELLOW}[{pend} approval{} · y/a/n]{RESET} ", if pend > 1 { "s" } else { "" })
+            format!(
+                "{YELLOW}[{pend} approval{} · y/a/n]{RESET} ",
+                if pend > 1 { "s" } else { "" }
+            )
         } else {
             String::new()
         };
-        let to = if focus == "main" { String::new() } else { format!("{MAGENTA}→{focus}{RESET} ") };
-        let line = match t.read_line(&format!("{badge}{pend_s}{to}{BOLD}›{RESET} ")).await {
+        let to = if focus == "main" {
+            String::new()
+        } else {
+            format!("{MAGENTA}→{focus}{RESET} ")
+        };
+        let line = match t
+            .read_line(&format!("{badge}{pend_s}{to}{BOLD}›{RESET} "))
+            .await
+        {
             Input::Eof => break,
             Input::Interrupt => {
                 if session.interrupt(&focus) {
-                    t.print(&format!("{YELLOW}⏹ interrupting {focus} — type what it should do instead{RESET}"));
+                    t.print(&format!(
+                        "{YELLOW}⏹ interrupting {focus} — type what it should do instead{RESET}"
+                    ));
                 } else {
-                    t.print(&format!("{DIM}(nothing running in {focus}; ctrl+d exits){RESET}"));
+                    t.print(&format!(
+                        "{DIM}(nothing running in {focus}; ctrl+d exits){RESET}"
+                    ));
                 }
                 continue;
             }

@@ -73,7 +73,10 @@ impl Tracker {
                 let t = g.threads.entry(agent.clone()).or_insert_with(sub);
                 t.activity = format!(
                     "{name}({})",
-                    short_input(name, input).chars().take(50).collect::<String>()
+                    short_input(name, input)
+                        .chars()
+                        .take(50)
+                        .collect::<String>()
                 );
             }
             AgentEvent::Usage {

@@ -383,7 +383,10 @@ impl Settings {
                 );
             }
             if !l.mcp_servers.is_empty() {
-                warnings.push("project MCP servers are disabled until you trust this project (`venus trust`)".into());
+                warnings.push(
+                    "project MCP servers are disabled until you trust this project (`venus trust`)"
+                        .into(),
+                );
             }
         } else {
             for (k, v) in l.hooks {
@@ -434,9 +437,15 @@ pub fn migrate_legacy_home() -> Option<String> {
         return None;
     }
     // ~/.vector may belong to another tool (e.g. Datadog Vector); only move it if it looks like ours.
-    let ours = ["settings.json", "trust.json", "projects", "VECTOR.md", "memory.md"]
-        .iter()
-        .any(|f| old.join(f).exists());
+    let ours = [
+        "settings.json",
+        "trust.json",
+        "projects",
+        "VECTOR.md",
+        "memory.md",
+    ]
+    .iter()
+    .any(|f| old.join(f).exists());
     if !ours {
         return None;
     }

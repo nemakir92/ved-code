@@ -114,15 +114,33 @@ mod tests {
         let sonnet = lookup(&s, "anthropic/claude-sonnet-5-5").unwrap();
         assert_eq!(sonnet.input, 2.0);
         // Dated snapshot resolves to its family; the longest prefix wins over "claude-opus-5".
-        assert_eq!(lookup(&s, "anthropic/claude-opus-5-5-20260922").unwrap().input, 4.0);
-        assert_eq!(lookup(&s, "openrouter/anthropic/claude-haiku-5-5").unwrap().output, 0.5);
+        assert_eq!(
+            lookup(&s, "anthropic/claude-opus-5-5-20260922")
+                .unwrap()
+                .input,
+            4.0
+        );
+        assert_eq!(
+            lookup(&s, "openrouter/anthropic/claude-haiku-5-5")
+                .unwrap()
+                .output,
+            0.5
+        );
         assert_eq!(lookup(&s, "ollama/qwen3-coder").unwrap().input, 0.0);
         assert!(lookup(&s, "openrouter/some/unknown-model").is_none());
         s.pricing.insert(
             "openrouter/some/unknown-model".into(),
-            Price { input: 1.0, output: 2.0, cache_read: None, cache_write: None },
+            Price {
+                input: 1.0,
+                output: 2.0,
+                cache_read: None,
+                cache_write: None,
+            },
         );
-        assert_eq!(lookup(&s, "openrouter/some/unknown-model").unwrap().output, 2.0);
+        assert_eq!(
+            lookup(&s, "openrouter/some/unknown-model").unwrap().output,
+            2.0
+        );
     }
 
     #[test]
