@@ -443,9 +443,10 @@ class E2E(unittest.TestCase):
             [{"tool": "Read", "input": {"file_path": "use.py"}}],
             [{"tool": "Edit", "input": {"file_path": "use.py", "old_string": "add(1, 2)", "new_string": "add(1, 'x')"}}],
             [{"text": "x"}]], "--permission-mode", "accept-edits")
-        lsp = self.ends(ev, "Lsp")
-        self.assertIn("m.py:4", lsp[0]["output"])
-        self.assertIn("m.py:1:5", lsp[1]["output"])
+        # the two Lsp calls run in parallel, so their results can arrive in either order
+        lsp = "\n".join(e["output"] for e in self.ends(ev, "Lsp"))
+        self.assertIn("m.py:4", lsp)
+        self.assertIn("m.py:1:5", lsp)
         diag = self.ends(ev, "Diagnostics")
         self.assertTrue(diag and "use.py:2" in diag[0]["output"], diag)
 

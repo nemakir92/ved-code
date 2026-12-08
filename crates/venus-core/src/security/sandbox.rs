@@ -76,8 +76,28 @@ const HIDDEN: &[&str] = &[
     ".git-credentials",
 ];
 
+/// The real paths of everything the sandbox must hide (credential stores and Venus's home).
+/// Symlinks are resolved: on WSL, `~/.aws` or `~/.ssh` often link to the Windows profile, and
+/// bwrap cannot mount over a symlink. Dangling links have nothing to hide and are skipped.
+pub fn hidden_targets(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = vec![];
+    let mut add = |p: PathBuf| {
+        if let Ok(real) = std::fs::canonicalize(&p) {
+            if !out.contains(&real) {
+                out.push(real);
+            }
+        }
+    };
+    if let Some(h) = home {
+        for hid in HIDDEN {
+            add(h.join(hid));
+        }
+    }
+    add(venus_home());
+    out
+}
+
 /// Build the argv that runs `command` under the sandbox.
-/// Quote one argument for `sh -c`.
 pub fn shell_quote(a: &str) -> String {
     if !a.is_empty()
         && a.bytes()
@@ -86,6 +106,24 @@ pub fn shell_quote(a: &str) -> String {
         a.to_string()
     } else {
         format!("'{}'", a.replace('\'', "'\\''"))
+    }
+}
+
+/// Run `true` through the full sandbox once, to surface setup problems with a clear message.
+pub fn self_test(cwd: &Path, cfg: &SandboxSettings) -> std::result::Result<SandboxKind, String> {
+    let (argv, kind) =
+        wrap("true", cwd, &[cwd.to_path_buf()], cfg, false).map_err(|e| e.to_string())?;
+    if kind == SandboxKind::None {
+        return Ok(kind);
+    }
+    let o = std::process::Command::new(&argv[0])
+        .args(&argv[1..])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if o.status.success() {
+        Ok(kind)
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
     }
 }
 
@@ -139,26 +177,22 @@ pub fn wrap(
                 push(&["--unshare-net"]);
             }
             for w in &writable {
-                let s = w.to_string_lossy().to_string();
+                // Bind the real directory: bwrap can't mount onto a symlink.
+                let real = std::fs::canonicalize(w).unwrap_or_else(|_| w.clone());
+                let s = real.to_string_lossy().to_string();
+                // The symlink itself lives in the read-only root and still points here.
                 a.extend(["--bind".into(), s.clone(), s]);
             }
-            if let Some(h) = &home {
-                for hid in HIDDEN {
-                    let p = h.join(hid);
-                    if p.is_dir() {
-                        a.extend(["--tmpfs".into(), p.to_string_lossy().to_string()]);
-                    } else if p.is_file() {
-                        a.extend([
-                            "--ro-bind".into(),
-                            "/dev/null".into(),
-                            p.to_string_lossy().to_string(),
-                        ]);
-                    }
+            for p in hidden_targets(home.as_deref()) {
+                if p.is_dir() {
+                    a.extend(["--tmpfs".into(), p.to_string_lossy().to_string()]);
+                } else if p.is_file() {
+                    a.extend([
+                        "--ro-bind".into(),
+                        "/dev/null".into(),
+                        p.to_string_lossy().to_string(),
+                    ]);
                 }
-            }
-            let vh = venus_home();
-            if vh.is_dir() {
-                a.extend(["--tmpfs".into(), vh.to_string_lossy().to_string()]);
             }
             a.extend([
                 "--chdir".into(),
@@ -190,6 +224,9 @@ pub fn wrap(
                 for hid in HIDDEN {
                     prof += &format!("  (subpath {})\n", q(&h.join(hid)));
                 }
+                for real in hidden_targets(Some(h)) {
+                    prof += &format!("  (subpath {})\n", q(&real));
+                }
                 prof += &format!("  (subpath {}))\n", q(&venus_home()));
             }
             if !cfg.network {
@@ -205,5 +242,25 @@ pub fn wrap(
             }
             Ok((plain, kind))
         }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn symlinked_credential_dirs_are_hidden_at_their_target() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("winprofile/.aws");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("credentials"), "secret").unwrap();
+        let home = d.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(".aws")).unwrap();
+        std::os::unix::fs::symlink("/nonexistent/x", home.join(".ssh")).unwrap();
+        let t = hidden_targets(Some(&home));
+        assert!(t.contains(&std::fs::canonicalize(&real).unwrap()));
+        assert!(!t.iter().any(|p| p.ends_with(".ssh")));
     }
 }

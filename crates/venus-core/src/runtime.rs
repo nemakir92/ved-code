@@ -349,6 +349,15 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
     {
         bail!("bypass mode requires a working OS sandbox (bubblewrap on Linux, sandbox-exec on macOS). Pass --dangerously-skip-sandbox only inside a disposable container/VM.");
     }
+    // The sandbox can be installed yet fail for this machine's layout; say so up front instead of
+    // letting every shell command fail with a bwrap error.
+    if sandbox_kind != SandboxKind::None {
+        if let Err(e) = sandbox::self_test(&cwd, &settings.sandbox) {
+            warnings.push(format!(
+                "the OS sandbox failed its self-test, so shell commands will fail: {e}. Run `venus doctor` for details."
+            ));
+        }
+    }
 
     let mut roots = vec![project_root.clone()];
     if cwd != project_root && !cwd.starts_with(&project_root) {

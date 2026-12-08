@@ -336,6 +336,10 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
         s.sandbox.mode,
         s.sandbox.network
     );
+    match sandbox::self_test(cwd, &s.sandbox) {
+        Ok(_) => println!("sandbox test:   ✓ commands run inside the sandbox"),
+        Err(e) => println!("sandbox test:   ✗ {e}"),
+    }
     println!(
         "permission mode:{:?}",
         s.permissions.mode.unwrap_or_default()
