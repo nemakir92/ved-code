@@ -6,7 +6,7 @@ venus_review:
   variables:
     GIT_DEPTH: "0"
   script:
-    - cargo install --locked --git https://github.com/<nemakir92>/venus-code venus-code
+    - cargo install --locked --git https://github.com/nemakir92/venus-code venus-code
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
     - >
       venus -p "Review git diff origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME...HEAD for bugs, security issues and missing tests.

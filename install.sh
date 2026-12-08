@@ -1,7 +1,7 @@
 #!/bin/sh
 # Venus Code installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/<nemakir92>/venus-code/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | sh
 #
 # Options (flags after `sh -s --`, or environment variables):
 #   --version vX.Y.Z   | VENUS_VERSION        install a specific release (default: latest)
@@ -16,7 +16,7 @@
 
 set -eu
 
-REPO="${VENUS_REPO:-<nemakir92>/venus-code}"
+REPO="${VENUS_REPO:-nemakir92/venus-code}"
 VERSION="${VENUS_VERSION:-latest}"
 INSTALL_DIR="${VENUS_INSTALL_DIR:-$HOME/.local/bin}"
 BASE="${VENUS_DOWNLOAD_BASE:-}"
