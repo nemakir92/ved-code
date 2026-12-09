@@ -64,6 +64,13 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * Claude thinking blocks (with signatures, and redacted blocks) are kept and sent back, so reasoning carries across tool calls; earlier versions dropped them.
 * Reasoning text from OpenAI-compatible servers (`reasoning_content` / `reasoning`), optional pass-back with `send_reasoning`, and reasoning-token counts in `/cost`, usage events and the audit log.
 
+## v0.9: monitoring ✅
+* `venus monitor`: a local, read-only web page with spend, sessions, model speed and failures, tool calls and errors, safety decisions and approval waits; filters by time range, person, project, surface and model; hourly or daily charts with table views; light and dark themes.
+* Usage log on by default (`~/.venus/usage`, 0600, six months): numbers and names only, never prompts, commands, paths or output. `usage_log` settings; `venus doctor` shows where it is.
+* Team view from a folder of audit or usage logs (`--dir`), shareable with a fixed token (`VENUS_MONITOR_TOKEN`) and `--host`.
+* Security: loopback by default, bearer token kept out of URLs sent to the server, Host check, strict CSP, GET only; `disable: ["monitor"]` in managed policy.
+* Richer records for audit and OpenTelemetry too: model-call latency and cost, failed model calls by cause (`model_error`, `venus.model.errors`), approval wait time, surface and project.
+
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). ~~Extended thinking / reasoning-effort controls~~ (shipped in v0.8).
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.

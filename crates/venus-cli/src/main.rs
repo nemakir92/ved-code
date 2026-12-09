@@ -6,6 +6,7 @@ mod cloud;
 mod daemon;
 mod eval;
 mod login;
+mod monitor;
 mod repl;
 mod serve;
 mod session;
@@ -311,6 +312,32 @@ enum Cmd {
     },
     /// Show the organisation policy (managed settings) in force, if any
     Policy,
+    /// Open a local web page with usage, cost, speed, errors and safety decisions
+    Monitor {
+        /// Port to listen on (0 = any free port)
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+        /// Address to listen on. Keep the default (127.0.0.1) unless the page must be reachable
+        /// from other machines; every data request still needs the token.
+        #[arg(long, default_value = "127.0.0.1")]
+        host: std::net::IpAddr,
+        /// Read logs from this folder instead of your own usage log (repeatable). For a team,
+        /// point it at a folder of users' audit or usage logs; subfolders are searched.
+        #[arg(long = "dir")]
+        dirs: Vec<PathBuf>,
+        /// Don't open a browser
+        #[arg(long)]
+        no_open: bool,
+        /// Print the summary as JSON and exit (no server)
+        #[arg(long)]
+        summary: bool,
+        /// Days covered by --summary
+        #[arg(long, default_value_t = 7.0)]
+        days: f64,
+        /// Page title (e.g. your team's name)
+        #[arg(long, default_value = "Venus monitor")]
+        title: String,
+    },
     /// Scheduled background jobs with notifications
     Daemon {
         #[command(subcommand)]
@@ -516,6 +543,14 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     if s.audit.enabled {
         println!("audit log:      {}", audit_dir(s).display());
     }
+    if s.usage_log.enabled {
+        println!(
+            "usage log:      {} (see it with `venus monitor`)",
+            venus_core::audit::usage_dir(s).display()
+        );
+    } else {
+        println!("usage log:      off");
+    }
     if let Some(e) = &s.telemetry.otlp_endpoint {
         println!("telemetry:      OTLP → {e}");
     }
@@ -670,6 +705,20 @@ fn trust(cwd: &std::path::Path) -> Result<()> {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
+    // Which surface this process is, for the usage log (a value set by a parent, such as the
+    // daemon starting a job, is kept).
+    if std::env::var_os("VENUS_SURFACE").is_none() {
+        let surface = match &cli.cmd {
+            Some(Cmd::Serve { .. }) => "serve",
+            Some(Cmd::Eval { .. }) => "eval",
+            Some(Cmd::Daemon { .. }) => "daemon",
+            Some(Cmd::Cloud { .. }) => "cloud",
+            Some(Cmd::Loop { .. }) => "loop",
+            _ if cli.print => "headless",
+            _ => "terminal",
+        };
+        std::env::set_var("VENUS_SURFACE", surface);
+    }
     if let Some(msg) = config::migrate_legacy_home() {
         eprintln!("{}{msg}{}", term::DIM, term::RESET);
     }
@@ -766,6 +815,51 @@ async fn real_main(cli: Cli) -> Result<i32> {
                     println!("{}", serde_json::to_string_pretty(&p)?);
                 }
             }
+            return Ok(0);
+        }
+        Some(Cmd::Monitor {
+            port,
+            host,
+            dirs,
+            no_open,
+            summary,
+            days,
+            title,
+        }) => {
+            let s = config::load(&find_project_root(&cwd), false)?.settings;
+            let dirs = if dirs.is_empty() {
+                vec![venus_core::audit::usage_dir(&s)]
+            } else {
+                dirs.clone()
+            };
+            if *summary {
+                let q = monitor::Query {
+                    days: *days,
+                    ..Default::default()
+                };
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&monitor::summary_for(&dirs, &q))?
+                );
+                return Ok(0);
+            }
+            if !s.usage_log.enabled
+                && dirs.len() == 1
+                && dirs[0] == venus_core::audit::usage_dir(&s)
+            {
+                eprintln!("note: the usage log is turned off (usage_log.enabled = false); the page shows only older records");
+            }
+            monitor::serve(monitor::Options {
+                host: *host,
+                port: *port,
+                dirs,
+                open: !*no_open && std::io::stdout().is_terminal(),
+                token: std::env::var("VENUS_MONITOR_TOKEN")
+                    .ok()
+                    .filter(|t| t.len() >= 16),
+                title: title.clone(),
+            })
+            .await?;
             return Ok(0);
         }
         Some(Cmd::Audit { cmd }) => {
@@ -1040,6 +1134,7 @@ fn policy_gate(cli: &Cli) -> Result<()> {
         Some(Cmd::Daemon { .. }) => Some("daemon"),
         Some(Cmd::Eval { .. }) => Some("eval"),
         Some(Cmd::Serve { .. }) => Some("serve"),
+        Some(Cmd::Monitor { .. }) => Some("monitor"),
         _ => None,
     };
     if let Some(f) = feature {

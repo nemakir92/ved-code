@@ -2,7 +2,7 @@
   "name": "venus-code",
   "displayName": "Venus Code",
   "description": "Agentic coding in your editor: streaming chat, side-by-side diff review, plan mode, @-mentions, agent teams \u2014 with any model and an OS sandbox.",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "nemakir92",
   "license": "MIT",
   "repository": {

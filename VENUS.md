@@ -1,4 +1,5 @@
 # Venus Code — instructions for agents working on this repo
+- Project status, owner workflow, release steps and roadmap: `HANDOFF.md`. Read it first.
 - Build: `cargo build`. Unit tests: `cargo test`. E2E + SDK tests: `cargo build && python3 -m unittest discover python/tests`.
 - Lint: `cargo clippy --all-targets` and `cargo fmt --all`.
 - Security code lives in `crates/venus-core/src/security/`. Any change there needs a unit test proving the guard still holds,

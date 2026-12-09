@@ -50,7 +50,7 @@ Venus refuses to start rather than ignoring it. `venus policy` shows the policy 
 | `require_sandbox`, `forbid_sandbox_network` | shell commands must run in the OS sandbox, without network |
 | `allowed_providers`, `allowed_models` | every model choice is checked (main, small, subagents, `/model`), with globs |
 | `providers`, `model` | force a gateway definition and a default model |
-| `disable` | any of `browser`, `web`, `mcp`, `hooks`, `cloud`, `daemon`, `eval`, `serve` |
+| `disable` | any of `browser`, `web`, `mcp`, `hooks`, `cloud`, `daemon`, `eval`, `serve`, `monitor` |
 | `mcp_allowlist` | only these MCP servers may start |
 | `audit`, `telemetry` | switched on for everyone (see below) |
 | `disable_update_check`, `disable_self_update`, `require_attestation` | how updates are handled |
@@ -70,6 +70,12 @@ When enabled, each user's sessions append JSON Lines to `audit-YYYY-MM.jsonl` in
 Each line carries `prev`, the SHA-256 of the previous line. `venus audit verify` checks the chain
 and reports the first line where something was removed or edited. `venus audit tail` shows recent
 records. For stronger guarantees, ship the files to central storage, or use telemetry.
+
+## Team dashboard
+
+`venus monitor --dir <folder>` turns a folder of people's audit or usage logs into a web page
+with spend, activity, errors and safety decisions per person and project. See
+[Monitoring](monitoring.md#for-a-team).
 
 ## OpenTelemetry
 

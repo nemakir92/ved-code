@@ -7,6 +7,7 @@
 - [Getting started](getting-started.md)
 - [Configuration reference](configuration.md)
 - [Reasoning and thinking](reasoning.md)
+- [Monitoring](monitoring.md)
 
 # Teams and organisations
 

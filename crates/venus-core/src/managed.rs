@@ -52,6 +52,34 @@ fn yes() -> bool {
     true
 }
 
+fn six() -> u32 {
+    6
+}
+
+/// The local usage log behind `venus monitor`: numbers and names only (model, tokens, cost,
+/// timings, tool, decision, error), never commands, paths, prompts or output.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UsageLogSettings {
+    #[serde(default = "yes")]
+    pub enabled: bool,
+    /// Directory (default ~/.venus/usage). `{user}` is replaced by the user name.
+    #[serde(default)]
+    pub dir: Option<String>,
+    /// Monthly files older than this many months are deleted (0 keeps everything).
+    #[serde(default = "six")]
+    pub retention_months: u32,
+}
+
+impl Default for UsageLogSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            dir: None,
+            retention_months: 6,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct TelemetrySettings {
     /// OTLP/HTTP endpoint, e.g. "https://otel.example.com:4318" (logs go to /v1/logs, metrics to /v1/metrics).
@@ -94,7 +122,7 @@ pub struct ManagedPolicy {
     #[serde(default)]
     pub model: Option<String>,
     /// Features to switch off: "browser", "web" (WebFetch), "mcp", "cloud", "daemon", "hooks",
-    /// "eval", "serve".
+    /// "eval", "serve", "monitor".
     #[serde(default)]
     pub disable: Vec<String>,
     /// When MCP is enabled: only these server names may start (empty = any).

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23a78bfa'/%3E%3C/svg%3E">
+</head>
+<body>
+<div class="viz-root">
+  <header class="top">
+    <div class="brand"><span class="dot" aria-hidden="true"></span><h1>{{TITLE}}</h1></div>
+    <div class="meta"><span id="updated">Loading…</span>
+      <label class="auto"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+      <button id="refresh" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="filters" aria-label="Filters">
+    <div class="seg" role="radiogroup" aria-label="Time range" id="range">
+      <button type="button" data-days="1" role="radio">24 hours</button>
+      <button type="button" data-days="7" role="radio" aria-checked="true">7 days</button>
+      <button type="button" data-days="30" role="radio">30 days</button>
+      <button type="button" data-days="90" role="radio">90 days</button>
+    </div>
+    <label class="sel" id="f-user-wrap" hidden>Person <select id="f-user"><option value="">Everyone</option></select></label>
+    <label class="sel" id="f-project-wrap" hidden>Project <select id="f-project"><option value="">All projects</option></select></label>
+    <label class="sel" id="f-surface-wrap" hidden>Used from <select id="f-surface"><option value="">Anywhere</option></select></label>
+    <label class="sel" id="f-model-wrap" hidden>Model <select id="f-model"><option value="">All models</option></select></label>
+  </nav>
+
+  <main id="main">
+    <section id="notice" class="notice" hidden></section>
+
+    <section class="tiles" aria-label="Summary">
+      <div class="tile hero"><div class="label">Spend</div><div class="value" id="t-cost">–</div><div class="sub" id="t-cost-sub"></div></div>
+      <div class="tile"><div class="label">Sessions</div><div class="value" id="t-sessions">–</div><div class="sub" id="t-sessions-sub"></div></div>
+      <div class="tile"><div class="label">Model calls</div><div class="value" id="t-calls">–</div><div class="sub" id="t-calls-sub"></div></div>
+      <div class="tile"><div class="label">Tool calls</div><div class="value" id="t-tools">–</div><div class="sub" id="t-tools-sub"></div></div>
+      <div class="tile"><div class="label">Stopped before running</div><div class="value" id="t-denied">–</div><div class="sub" id="t-denied-sub"></div></div>
+      <div class="tile"><div class="label">Prompt cache hits</div><div class="value" id="t-cache">–</div><div class="sub" id="t-cache-sub"></div></div>
+    </section>
+
+    <section class="grid2">
+      <article class="card">
+        <h2 id="c-spend-title">Spend per day</h2>
+        <p class="caption" id="c-spend-cap"></p>
+        <div class="chart" id="c-spend" role="img"></div>
+        <details class="tableview"><summary>Show as table</summary><div id="c-spend-table"></div></details>
+      </article>
+      <article class="card">
+        <h2 id="c-tools-title">Tool calls per day</h2>
+        <p class="caption" id="c-tools-cap"></p>
+        <div class="legend" id="c-tools-legend"></div>
+        <div class="chart" id="c-tools" role="img"></div>
+        <details class="tableview"><summary>Show as table</summary><div id="c-tools-table"></div></details>
+      </article>
+    </section>
+
+    <section class="grid2">
+      <article class="card">
+        <h2>Models</h2>
+        <p class="caption">Speed is the time to a complete reply. Spend uses the prices in your settings.</p>
+        <div id="models"></div>
+      </article>
+      <article class="card">
+        <h2>Tools</h2>
+        <p class="caption">Error rate is the share of calls that returned an error to the agent.</p>
+        <div id="tools"></div>
+      </article>
+    </section>
+
+    <section class="grid2">
+      <article class="card">
+        <h2>Safety decisions</h2>
+        <p class="caption" id="safety-cap"></p>
+        <div id="decisions"></div>
+        <div id="denied"></div>
+      </article>
+      <article class="card">
+        <h2>Errors</h2>
+        <p class="caption">Failed model calls by cause, and the most recent failures.</p>
+        <div id="error-kinds"></div>
+        <div id="errors"></div>
+      </article>
+    </section>
+
+    <article class="card" id="people-card" hidden>
+      <h2>People</h2>
+      <div id="people"></div>
+    </article>
+
+    <article class="card">
+      <h2>Sessions</h2>
+      <p class="caption">Most recent first. A session is running if it has been active in the last 15 minutes.</p>
+      <div id="sessions"></div>
+    </article>
+
+    <article class="card">
+      <h2>Projects</h2>
+      <div id="projects"></div>
+    </article>
+
+    <footer class="foot" id="source"></footer>
+  </main>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+</div>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -3,6 +3,28 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.9.0
+**Monitoring.**
+- `venus monitor` opens a local web page: spend, sessions (with running ones), model calls with
+  median and 95th-percentile speed and failures by cause, tool calls with error rates and
+  timings, safety decisions (allowed, approved, denied, blocked) and approval waits, plus
+  people, projects and recent errors. Filters for time range, person, project, surface and model;
+  auto-refresh; table views for every chart; light and dark themes.
+- `venus monitor --summary [--days N]` prints the same data as JSON.
+- Team view: `--dir <folder>` reads many people's audit or usage logs (subfolders searched);
+  `--host` and `VENUS_MONITOR_TOKEN` to share it; `--title` names the page.
+- New usage log, on by default: `~/.venus/usage/usage-YYYY-MM.jsonl`, mode 0600, kept six months.
+  It keeps numbers and names only (models, tokens, cost, timings, tool names, decisions, error
+  causes), never prompts, commands, paths, URLs, input or output. Configure with `usage_log`
+  (user settings only).
+- Audit and OpenTelemetry records gain model-call latency (`ms`), `cost_usd`, cache-write tokens,
+  approval wait (`wait_ms`), `surface` and `project`; failed model calls are recorded as
+  `model_error` with a cause, and counted in the `venus.model.errors` metric.
+- Security: listens on 127.0.0.1 by default; every data request needs a random token (sent in a
+  header, never in the URL); Host header check on loopback; strict Content-Security-Policy; GET
+  only. Managed policy can turn it off with `"disable": ["monitor"]`.
+- `venus doctor` shows where the usage log is.
+
 ## 0.8.0
 **Reasoning controls.**
 - One effort setting for every provider (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`,

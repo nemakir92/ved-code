@@ -333,6 +333,7 @@ impl Agent {
                     .map(|s| format!("{}:{}", s.id, self.name)),
                 reasoning: Some(reasoning),
             };
+            let call_started = std::time::Instant::now();
             let resp = if self.ctx.settings.stream {
                 let events = self.ctx.events.clone();
                 let agent = self.name.clone();
@@ -355,13 +356,35 @@ impl Agent {
                     }),
                 };
                 tokio::select! {
-                    r = self.provider.stream(&req, &on) => r?,
+                    r = self.provider.stream(&req, &on) => r,
                     _ = self.ctx.cancel.cancelled() => return Err(anyhow!("interrupted")),
                 }
             } else {
                 tokio::select! {
-                    r = self.provider.complete(&req) => r?,
+                    r = self.provider.complete(&req) => r,
                     _ = self.ctx.cancel.cancelled() => return Err(anyhow!("interrupted")),
+                }
+            };
+            let call_ms = call_started.elapsed().as_millis() as u64;
+            let resp = match resp {
+                Ok(r) => r,
+                Err(e) => {
+                    if let Some(a) = &self.ctx.audit {
+                        a.record(
+                            "model_error",
+                            json!({"agent": self.name, "model": self.provider_spec, "ms": call_ms,
+                                   "error_kind": error_kind(&e)}),
+                        );
+                        a.count(
+                            "venus.model.errors",
+                            &[
+                                ("model", self.provider_spec.as_str()),
+                                ("kind", error_kind(&e)),
+                            ],
+                            1.0,
+                        );
+                    }
+                    return Err(e);
                 }
             };
             self.usage += resp.usage;
@@ -384,18 +407,17 @@ impl Agent {
                     &[("model", m), ("type", "cache_read")],
                     u.cache_read_tokens as f64,
                 );
-                if let Some(price) = crate::pricing::lookup(&self.ctx.settings, m) {
-                    a.count(
-                        "venus.cost.usd",
-                        &[("model", m)],
-                        crate::pricing::cost(&u, &price),
-                    );
+                let cost = crate::pricing::lookup(&self.ctx.settings, m)
+                    .map(|price| crate::pricing::cost(&u, &price));
+                if let Some(c) = cost {
+                    a.count("venus.cost.usd", &[("model", m)], c);
                 }
                 a.record(
                     "model_call",
                     json!({"agent": self.name, "model": m, "input_tokens": u.input_tokens,
                     "output_tokens": u.output_tokens, "cache_read_tokens": u.cache_read_tokens,
-                    "reasoning_tokens": u.reasoning_tokens}),
+                    "cache_write_tokens": u.cache_write_tokens,
+                    "reasoning_tokens": u.reasoning_tokens, "ms": call_ms, "cost_usd": cost}),
                 );
             }
             self.emit(AgentEvent::Usage {
@@ -686,11 +708,17 @@ impl Agent {
             crate::security::permissions::Subject::None => String::new(),
         })
         .0;
+        let asked = std::time::Instant::now();
         let rec = |a: &crate::audit::Audit, decision: &str, reason: &str| {
+            let waited = matches!(
+                decision,
+                "approved_once" | "approved_always" | "denied_by_user"
+            );
             a.record(
                 "tool_decision",
                 json!({"agent": self.name, "tool": name, "subject": subject_s, "decision": decision,
-                       "reason": reason, "mode": format!("{:?}", ctx.perms.mode()), "input": a.tool_input(&input)}),
+                       "reason": reason, "mode": format!("{:?}", ctx.perms.mode()), "input": a.tool_input(&input),
+                       "wait_ms": waited.then(|| asked.elapsed().as_millis() as u64)}),
             );
             a.count(
                 "venus.tool.decisions",
@@ -818,5 +846,41 @@ impl Agent {
         self.replace_history(msgs);
         self.ctx.read_files.lock().unwrap().clear();
         Ok(files)
+    }
+}
+
+/// A short, stable category for a failed model call (no message text: it may echo content).
+pub fn error_kind(e: &anyhow::Error) -> &'static str {
+    let s = format!("{e:#}").to_ascii_lowercase();
+    if s.contains("429") || s.contains("rate limit") || s.contains("rate_limit") {
+        "rate_limit"
+    } else if s.contains("529") || s.contains("overloaded") {
+        "overloaded"
+    } else if s.contains("401")
+        || s.contains("403")
+        || s.contains("api key")
+        || s.contains("authentication")
+    {
+        "auth"
+    } else if s.contains("timed out") || s.contains("timeout") {
+        "timeout"
+    } else if s.contains("context")
+        && (s.contains("too long") || s.contains("length") || s.contains("exceed"))
+    {
+        "context_length"
+    } else if s.contains(" 400")
+        || s.contains("400 ")
+        || s.contains("invalid_request")
+        || s.contains("bad request")
+    {
+        "bad_request"
+    } else if s.contains(" 5")
+        && (s.contains("500") || s.contains("502") || s.contains("503") || s.contains("504"))
+    {
+        "server"
+    } else if s.contains("connect") || s.contains("dns") || s.contains("network") {
+        "network"
+    } else {
+        "other"
     }
 }

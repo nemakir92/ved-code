@@ -7,6 +7,10 @@
 //!
 //! With `telemetry.otlp_endpoint` set, the same records are exported as OTLP/HTTP JSON log
 //! records, plus counters (tokens, cost, tool calls) as metrics every 30 seconds.
+//!
+//! The usage log (on by default, `usage_log` in settings) keeps a privacy-safe copy of each
+//! record for `venus monitor`: only the fields in [`USAGE_FIELDS`] — names, counts, timings,
+//! decisions — never subjects, commands, paths, inputs or output.
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -120,6 +124,103 @@ impl FileSink {
     }
 }
 
+/// Fields copied into the usage log. Everything else (subject, input, reason, cwd, …) is dropped.
+pub const USAGE_FIELDS: &[&str] = &[
+    "ts",
+    "event",
+    "session",
+    "user",
+    "host",
+    "venus",
+    "surface",
+    "project",
+    "agent",
+    "model",
+    "tool",
+    "decision",
+    "mode",
+    "is_error",
+    "ok",
+    "ms",
+    "wait_ms",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "reasoning_tokens",
+    "cost_usd",
+    "output_bytes",
+    "error_kind",
+    "resumed",
+];
+
+struct UsageSink {
+    dir: PathBuf,
+}
+
+impl UsageSink {
+    fn write(&self, rec: &Map<String, Value>) -> std::io::Result<()> {
+        let keep: Map<String, Value> = rec
+            .iter()
+            .filter(|(k, _)| USAGE_FIELDS.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        std::fs::create_dir_all(&self.dir)?;
+        let p = self.dir.join(format!(
+            "usage-{}.jsonl",
+            chrono::Utc::now().format("%Y-%m")
+        ));
+        let mut o = std::fs::OpenOptions::new();
+        o.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        writeln!(o.open(&p)?, "{}", Value::Object(keep))
+    }
+
+    /// Delete monthly files older than `months` (by the month in their name).
+    fn prune(&self, months: u32) {
+        if months == 0 {
+            return;
+        }
+        use chrono::Datelike;
+        let now = chrono::Utc::now();
+        let cutoff = now.year() * 12 + now.month0() as i32 - months as i32;
+        let Ok(rd) = std::fs::read_dir(&self.dir) else {
+            return;
+        };
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let Some(ym) = name
+                .strip_prefix("usage-")
+                .and_then(|s| s.strip_suffix(".jsonl"))
+            else {
+                continue;
+            };
+            let mut it = ym.split('-');
+            if let (Some(Ok(y)), Some(Ok(m))) = (
+                it.next().map(str::parse::<i32>),
+                it.next().map(str::parse::<i32>),
+            ) {
+                if y * 12 + (m - 1) < cutoff {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
+        }
+    }
+}
+
+/// Where the usage log lives for these settings.
+pub fn usage_dir(s: &Settings) -> PathBuf {
+    s.usage_log
+        .dir
+        .as_deref()
+        .map(|d| crate::config::expand_tilde(&d.replace("{user}", &user_name())))
+        .unwrap_or_else(|| crate::config::venus_home().join("usage"))
+}
+
 #[derive(Default)]
 struct Counters {
     sums: BTreeMap<(String, Vec<(String, String)>), f64>,
@@ -129,6 +230,7 @@ struct Counters {
 pub struct Audit {
     base: Map<String, Value>,
     file: Option<Mutex<FileSink>>,
+    usage: Option<UsageSink>,
     include_inputs: bool,
     otel: Option<mpsc::UnboundedSender<Msg>>,
     otel_inputs: bool,
@@ -140,7 +242,7 @@ impl Audit {
     pub fn from_settings(s: &Settings, session_id: &str, cwd: &Path) -> Option<Arc<Audit>> {
         let a: &AuditSettings = &s.audit;
         let t: &TelemetrySettings = &s.telemetry;
-        if !a.enabled && t.otlp_endpoint.is_none() {
+        if !a.enabled && t.otlp_endpoint.is_none() && !s.usage_log.enabled {
             return None;
         }
         let mut base = Map::new();
@@ -149,6 +251,17 @@ impl Audit {
         base.insert("host".into(), json!(host_name()));
         base.insert("cwd".into(), json!(cwd));
         base.insert("venus".into(), json!(env!("CARGO_PKG_VERSION")));
+        base.insert(
+            "surface".into(),
+            json!(std::env::var("VENUS_SURFACE").unwrap_or_else(|_| "terminal".into())),
+        );
+        base.insert(
+            "project".into(),
+            json!(cwd
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default()),
+        );
         if let Some(m) = &s.managed {
             if let Some(src) = &m.source {
                 base.insert("policy".into(), json!(src));
@@ -166,6 +279,11 @@ impl Audit {
                 current: None,
             })
         });
+        let usage = s.usage_log.enabled.then(|| {
+            let u = UsageSink { dir: usage_dir(s) };
+            u.prune(s.usage_log.retention_months);
+            u
+        });
         let counters: Arc<Mutex<Counters>> = Arc::default();
         let otel = t
             .otlp_endpoint
@@ -174,6 +292,7 @@ impl Audit {
         Some(Arc::new(Audit {
             base,
             file,
+            usage,
             include_inputs: a.include_inputs,
             otel,
             otel_inputs: t.include_inputs,
@@ -200,6 +319,10 @@ impl Audit {
             if let Err(e) = f.lock().unwrap().write(rec.clone()) {
                 eprintln!("venus: could not write the audit log: {e}");
             }
+        }
+        if let Some(u) = &self.usage {
+            // Best effort: a full disk must not stop the session.
+            let _ = u.write(&rec);
         }
         if let Some(tx) = &self.otel {
             let mut r = rec.clone();

@@ -37,6 +37,7 @@ first steps:
 | VS Code | install the `.vsix` from the release, then open the Venus panel |
 | Background jobs | `venus daemon add ci-watch --every 30m --prompt "…"` |
 | Containers | `venus cloud run "upgrade the logging library" --pr` |
+| See usage and spend | `venus monitor` (a local web page) |
 | Measure quality | `venus eval smoke -m anthropic/claude-sonnet-5-5` |
 
 ## Updating

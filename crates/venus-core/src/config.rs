@@ -214,6 +214,8 @@ pub struct Settings {
     pub reasoning: crate::reasoning::ReasoningSettings,
     /// Local audit trail of permission decisions and tool calls.
     pub audit: crate::managed::AuditSettings,
+    /// Local usage log read by `venus monitor`.
+    pub usage_log: crate::managed::UsageLogSettings,
     /// OpenTelemetry (OTLP/HTTP) export of the same records plus usage metrics.
     pub telemetry: crate::managed::TelemetrySettings,
     /// The organisation's managed policy, when one is deployed.
@@ -320,6 +322,7 @@ impl Default for Settings {
             browser: BrowserSettings::default(),
             reasoning: Default::default(),
             audit: Default::default(),
+            usage_log: Default::default(),
             telemetry: Default::default(),
             managed: None,
         }
@@ -357,6 +360,7 @@ pub struct SettingsLayer {
     pub browser: Option<BrowserSettings>,
     pub reasoning: Option<crate::reasoning::ReasoningLayer>,
     pub audit: Option<crate::managed::AuditSettings>,
+    pub usage_log: Option<crate::managed::UsageLogSettings>,
     pub telemetry: Option<crate::managed::TelemetrySettings>,
 }
 
@@ -416,8 +420,12 @@ impl Settings {
             if let Some(t) = l.telemetry {
                 self.telemetry = t;
             }
-        } else if l.telemetry.is_some() || l.audit.is_some() {
-            warnings.push("audit / telemetry settings in project files are ignored".into());
+            if let Some(u) = l.usage_log {
+                self.usage_log = u;
+            }
+        } else if l.telemetry.is_some() || l.audit.is_some() || l.usage_log.is_some() {
+            warnings
+                .push("audit / telemetry / usage_log settings in project files are ignored".into());
         }
         if let Some(v) = l.update_check {
             // A repository must not be able to silence update notices.

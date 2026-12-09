@@ -24,11 +24,12 @@ Settings are JSON, merged in this order (later wins, except where noted):
 | `reasoning` | `effort`, `thinking`, `show` and more; see [Reasoning and thinking](reasoning.md) |
 | `pricing` | USD per million tokens per model, for the cost display |
 | `context_window`, `compact_threshold`, `max_turns`, `max_output_tokens` | context and loop limits |
+| `usage_log` | `{enabled, dir, retention_months}`: the local usage log behind `venus monitor` (your settings only; see [Monitoring](monitoring.md)) |
 | `audit` | `{enabled, dir, include_inputs}`: local hash-chained audit log (your settings or policy only) |
 | `telemetry` | `{otlp_endpoint, headers, resource, include_inputs}`: OpenTelemetry export (your settings or policy only) |
 | `update_check` | daily new-version notice (your settings only) |
 | `env.passthrough` | secret-looking environment variables that shell commands may still see |
 
 Environment variables: `VENUS_HOME`, `VENUS_MODEL`, `VENUS_CA_BUNDLE`, `VENUS_NO_KEYCHAIN`,
-`VENUS_NO_UPDATE_CHECK`, `VENUS_CLASSIC`, `VENUS_BROWSER`, `VENUS_MANAGED_SETTINGS` (testing only),
+`VENUS_NO_UPDATE_CHECK`, `VENUS_CLASSIC`, `VENUS_BROWSER`, `VENUS_MANAGED_SETTINGS` (testing only), `VENUS_MONITOR_TOKEN`,
 and provider keys such as `ANTHROPIC_API_KEY`.
