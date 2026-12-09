@@ -1,14 +1,14 @@
-# ▲ Venus Code
+# ▲ Ved
 
-A secure, model-agnostic agentic coding harness, written in Rust. You bring the model (Anthropic, OpenAI, or any local or OpenAI-compatible server) and Venus Code supplies the agent loop, tools, permission system, sandbox, memory and extension points.
+A secure, model-agnostic agentic coding harness, written in Rust. You bring the model (Anthropic, OpenAI, or any local or OpenAI-compatible server) and Ved supplies the agent loop, tools, permission system, sandbox, memory and extension points.
 
-It runs as a terminal app, a VS Code extension (through `venus serve`), scheduled background jobs (`venus daemon`) and disposable cloud containers (`venus cloud run`), all on one core library (`venus-code-core`) with a surface-neutral event stream.
+It runs as a terminal app, a VS Code extension (through `ved serve`), scheduled background jobs (`ved daemon`) and disposable cloud containers (`ved cloud run`), all on one core library (`ved-core`) with a surface-neutral event stream.
 
 ```
-venus                                   # full-screen interactive session (first run walks you through setup)
-venus "fix the failing auth tests"      # interactive, starting with a prompt
-venus -p "summarise this repo" --output-format json   # headless / CI
-cat error.log | venus -p "explain this crash"         # piped input
+ved                                   # full-screen interactive session (first run walks you through setup)
+ved "fix the failing auth tests"      # interactive, starting with a prompt
+ved -p "summarise this repo" --output-format json   # headless / CI
+cat error.log | ved -p "explain this crash"         # piped input
 ```
 
 ---
@@ -16,10 +16,10 @@ cat error.log | venus -p "explain this crash"         # piped input
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | sh
-# or: brew install nemakir92/tap/venus
-venus                 # first run: pick a provider, paste your key (hidden), choose a model
-venus doctor          # checks providers, sandbox, config
+curl -fsSL https://raw.githubusercontent.com/nemakir92/ved-code/main/install.sh | sh
+# or: brew install nemakir92/tap/ved
+ved                 # first run: pick a provider, paste your key (hidden), choose a model
+ved doctor          # checks providers, sandbox, config
 ```
 
 The installer picks the prebuilt binary for your OS and CPU (Linux x86_64/arm64, a static musl build that runs on any distro, and macOS Intel/Apple Silicon). It **verifies the SHA-256 checksum** and installs to `~/.local/bin` without sudo. For Windows, use WSL2.
@@ -28,31 +28,32 @@ The installer picks the prebuilt binary for your OS and CPU (Linux x86_64/arm64,
 curl -fsSL .../install.sh | sh -s -- --version v0.1.0      # pin a version
 curl -fsSL .../install.sh | sh -s -- --dir /opt/bin         # custom location
 curl -fsSL .../install.sh | sh -s -- --uninstall
-VENUS_DOWNLOAD_BASE=https://mirror.corp/venus sh install.sh   # internal mirror (or file:///dir offline)
-curl -fsSL .../install.sh | VENUS_VERIFY_ATTESTATION=1 sh   # also verify build provenance (needs gh)
+VED_DOWNLOAD_BASE=https://mirror.corp/ved sh install.sh   # internal mirror (or file:///dir offline)
+curl -fsSL .../install.sh | VED_VERIFY_ATTESTATION=1 sh   # also verify build provenance (needs gh)
 ```
 
-Every release is built by GitHub Actions and carries a signed **build-provenance attestation** and a CycloneDX **SBOM**. You can check any downloaded archive with `gh attestation verify venus-*.tar.gz --repo nemakir92/venus-code`; see [Verifying a release](docs/SECURITY.md#verifying-a-release).
+Every release is built by GitHub Actions and carries a signed **build-provenance attestation** and a CycloneDX **SBOM**. You can check any downloaded archive with `gh attestation verify ved-*.tar.gz --repo nemakir92/ved-code`; see [Verifying a release](docs/SECURITY.md#verifying-a-release).
 
-Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, run `venus update` (it downloads the new release, verifies its SHA-256 checksum and swaps the binary in place). Interactive sessions tell you once a day when a new version is out; turn that off with `"update_check": false` in `~/.venus/settings.json` or `VENUS_NO_UPDATE_CHECK=1`.
+Recommended extras: `sudo apt install -y bubblewrap ripgrep git` on Linux (bubblewrap enables the shell sandbox), or `brew install ripgrep` on macOS. To upgrade, run `ved update` (it downloads the new release, verifies its SHA-256 checksum and swaps the binary in place). Interactive sessions tell you once a day when a new version is out; turn that off with `"update_check": false` in `~/.ved/settings.json` or `VED_NO_UPDATE_CHECK=1`.
 
-**Publishing releases** (maintainers): if you fork, change `nemakir92` in `install.sh`, `crates/venus-cli/src/update.rs` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
+**Publishing releases** (maintainers): if you fork, change `nemakir92` in `install.sh`, `crates/ved-cli/src/update.rs` and this README, then `git tag v0.1.0 && git push origin v0.1.0`. The `release.yml` workflow then builds all four targets, attaches the `.tar.gz` and `.sha256` files and `install.sh` to the GitHub release, and the curl command starts working.
 
-**From source:** `cargo install --path crates/venus-cli` (Rust 1.91+).
+**From source:** `cargo install --path crates/ved-cli` (Rust 1.91+).
 
 ### Behind a corporate proxy or firewall
 
-`venus doctor` runs a network check against your model provider. Venus honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and trusts the OS certificate store. If your company inspects TLS (Zscaler, Netskope and similar), add its root CA with `sudo cp corp.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`, or point `VENUS_CA_BUNDLE` (or `SSL_CERT_FILE`) at a PEM file.
+`ved doctor` runs a network check against your model provider. Ved honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and trusts the OS certificate store. If your company inspects TLS (Zscaler, Netskope and similar), add its root CA with `sudo cp corp.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates`, or point `VED_CA_BUNDLE` (or `SSL_CERT_FILE`) at a PEM file.
 
-## Upgrading from Vector Code
+## Coming from Venus Code
 
-Venus Code was previously called Vector Code. Upgrading needs no manual steps:
+Ved was called **Venus Code** until v0.9. The rename is a clean start: Ved does not read the old
+`~/.venus` folder, `VENUS_*` variables, `VENUS.md` files or stored keys.
 
-* **Command:** `vector` is now `venus`. The installer removes the old `vector` binary if it was ours, and never touches other programs with that name.
-* **Your data:** on first run, `~/.vector` (settings, trust store, sessions, memory) moves to `~/.venus`, and `VECTOR.md` there becomes `VENUS.md`. This only happens when `~/.venus` does not exist yet, so nothing is overwritten.
-* **Projects:** repos with a `.vector/` folder or `VECTOR.md` keep working: they are read when no `.venus/` or `VENUS.md` exists, and the same write protections apply. Rename them when convenient (`git mv .vector .venus`, `git mv VECTOR.md VENUS.md`).
-* **Environment variables:** `VENUS_*` is the new prefix. `VECTOR_HOME`, `VECTOR_MODEL` and `VECTOR_CA_BUNDLE` are still honoured as fallbacks.
-* **Worktree branches** are now `venus/<id>`, and git snapshots live under `refs/venus/snapshots`.
+* Run `ved` once to sign in again and choose a model.
+* Rename project files when convenient: `git mv .venus .ved`, `git mv VENUS.md VED.md`.
+* Remove the old command and data: `rm ~/.local/bin/venus && rm -rf ~/.venus`. Until then, Ved
+  still keeps the agent away from `~/.venus`, since it may hold your old API keys.
+* In VS Code, uninstall the "Venus Code" extension and install the Ved one.
 
 ## Choose a model
 
@@ -61,15 +62,15 @@ Models are written as `provider/model`.
 ### API keys
 
 ```bash
-venus login              # choose a provider, paste the key (typed hidden), it is checked, then saved
-venus login anthropic    # or name it; for scripts: printf %s "$KEY" | venus login anthropic
-venus auth               # which keys are available and where from (always masked)
-venus logout [provider]  # remove stored keys
+ved login              # choose a provider, paste the key (typed hidden), it is checked, then saved
+ved login anthropic    # or name it; for scripts: printf %s "$KEY" | ved login anthropic
+ved auth               # which keys are available and where from (always masked)
+ved logout [provider]  # remove stored keys
 ```
 
-Keys go to your **OS keychain** (macOS Keychain, Windows Credential Manager, Linux Secret Service / GNOME Keyring / KWallet). Where no keychain is available (servers, containers, WSL) they go to `~/.venus/credentials.json`, created with mode `0600`. Keys never go into settings files, the agent can never read the credentials file (hard-blocked for both file tools and shell commands, in every mode, and hidden by the sandbox), and an environment variable such as `ANTHROPIC_API_KEY` always takes precedence over a stored key.
+Keys go to your **OS keychain** (macOS Keychain, Windows Credential Manager, Linux Secret Service / GNOME Keyring / KWallet). Where no keychain is available (servers, containers, WSL) they go to `~/.ved/credentials.json`, created with mode `0600`. Keys never go into settings files, the agent can never read the credentials file (hard-blocked for both file tools and shell commands, in every mode, and hidden by the sandbox), and an environment variable such as `ANTHROPIC_API_KEY` always takes precedence over a stored key.
 
-| Provider | Example | Key (env var, or `venus login`) |
+| Provider | Example | Key (env var, or `ved login`) |
 |---|---|---|
 | Anthropic | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` |
 | OpenAI | `openai/gpt-5` | `OPENAI_API_KEY` |
@@ -79,11 +80,11 @@ Keys go to your **OS keychain** (macOS Keychain, Windows Credential Manager, Lin
 | vLLM / llama.cpp / any OpenAI-compatible server | `vllm/<model>` or a custom provider | optional |
 
 ```bash
-venus -m ollama/qwen2.5-coder:32b
+ved -m ollama/qwen2.5-coder:32b
 /model openai/gpt-5          # switch mid-session
 ```
 
-Add your own endpoint in `~/.venus/settings.json`:
+Add your own endpoint in `~/.ved/settings.json`:
 
 ```json
 { "providers": { "corp": { "kind": "openai", "base_url": "https://llm.internal/v1", "api_key_env": "CORP_LLM_KEY" } },
@@ -116,14 +117,14 @@ When you approve a prompt with **[a]**, the exact rule being added is shown, and
 
 Every tool call passes through these layers. Details are in [docs/SECURITY.md](docs/SECURITY.md).
 
-1. **Hard guards** that no mode or rule can override. They block `rm -rf /`, `curl | sh`, fork bombs, raw disk writes and reverse shells. They also block writes into `.git/`, Venus's own config and trust store, the permission settings files, `~/.ssh` and other credential directories, and shell rc files. Dangerous but legitimate commands (`sudo`, `git push --force`, `rm -r`, `npm publish`, commands that touch `.env` or keys) always need a human, even in bypass mode.
+1. **Hard guards** that no mode or rule can override. They block `rm -rf /`, `curl | sh`, fork bombs, raw disk writes and reverse shells. They also block writes into `.git/`, Ved's own config and trust store, the permission settings files, `~/.ssh` and other credential directories, and shell rc files. Dangerous but legitimate commands (`sudo`, `git push --force`, `rm -r`, `npm publish`, commands that touch `.env` or keys) always need a human, even in bypass mode.
 2. **Rules and modes.** Deny beats everything. Compound commands (`a && b | c`) are split, and every part must be allowed. Command substitution (`$(…)`, backticks) can never be pre-approved.
 3. **Workspace confinement.** Paths are canonicalised, so `../` traversal and symlink escapes are caught. Access outside the project root asks first.
 4. **OS sandbox for shell commands.** bubblewrap on Linux or Seatbelt on macOS gives a read-only root filesystem with only the workspace and build caches writable, a private `/tmp`, no network by default, and `~/.ssh`, `~/.aws` and similar directories hidden.
 5. **Environment scrubbing.** Subprocesses never see your model API keys or other secret-looking variables unless you pass them through.
 6. **Secret redaction.** Tool output is scanned for keys, tokens, private keys and connection strings before it reaches the model provider.
 7. **Prompt-injection hygiene.** Web and MCP content is wrapped as untrusted data. WebFetch refuses private and metadata IPs (SSRF protection).
-8. **Untrusted repositories.** A cloned repo's `.venus/settings.json` cannot run hooks, start MCP servers, add allow-rules, redirect providers or enable bypass until you trust that exact content (`venus trust`). Any later change requires trusting it again.
+8. **Untrusted repositories.** A cloned repo's `.ved/settings.json` cannot run hooks, start MCP servers, add allow-rules, redirect providers or enable bypass until you trust that exact content (`ved trust`). Any later change requires trusting it again.
 9. **Edit safety.** Files must be read before they are overwritten, and edits are refused if the file changed on disk since it was read. Session files are stored with `0600` permissions.
 
 ## Features
@@ -139,20 +140,20 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 | **Planning & review** | `plan` mode + `ExitPlanMode` approval, `/review`, `/security-review` (always read-only) |
 | **Git & PRs** | `/commit`, `/pr` (via `gh`/`glab`), git safety rules, `/snapshot` |
 | **Checkpoints** | Automatic per-prompt file checkpoints. `/checkpoints` and `/rewind N` restore files and conversation. `/snapshot` and `/restore` cover whole-tree git snapshots, including changes made by shell commands |
-| **Sessions** | JSONL transcripts. Resume with `-c` (latest) or `-r <id>`, and list them with `venus sessions` |
+| **Sessions** | JSONL transcripts. Resume with `-c` (latest) or `-r <id>`, and list them with `ved sessions` |
 | **Context** | Prompt caching (Anthropic cache breakpoints, OpenAI `prompt_cache_key`). Auto-compaction near the limit, measured with the provider's exact token count: old tool output is trimmed first (no model call), and only if that isn't enough are older turns summarised by the small model, keeping the todo list and the files in play. `/compact [focus]` compacts on demand and `/context` shows usage |
-| **Memory** | `VENUS.md` / `AGENTS.md` / `CLAUDE.md` instruction files (user, repo, nested directories, `VENUS.local.md`). Persistent memory comes from the `Memory` tool, `# note` lines in the REPL, and `/remember` |
+| **Memory** | `VED.md` / `AGENTS.md` / `CLAUDE.md` instruction files (user, repo, nested directories, `VED.local.md`). Persistent memory comes from the `Memory` tool, `# note` lines in the REPL, and `/remember` |
 | **Extensibility** | Skills (`SKILL.md`), custom slash commands, subagent definitions, plugins, lifecycle hooks, MCP servers |
 | **Agent teams** | `SpawnTeammate` starts long-lived teammates that run **in parallel** with the main agent. They keep their own context and work a **shared task board** (create, claim, dependencies; finishing a task notifies its creator). They talk to each other, to `main` and to you via `SendMessage`. `/agent` lists and switches between agents while they run, and `/team` shows the board |
 | **Live steering** | The prompt stays live while agents work. Messages you type are delivered at the agent's next step, and permission requests from any agent are answered at the prompt (`y` / `a` / `n [reason]`) |
 | **Subagents** | The `Task` tool runs subagents with fresh context. Several Task calls in one turn run in parallel, and `isolation: "worktree"` gives each one its own git branch |
-| **Worktrees** | `venus -w feature-x` runs a whole session in an isolated worktree |
+| **Worktrees** | `ved -w feature-x` runs a whole session in an isolated worktree |
 | **MCP** | stdio and Streamable HTTP servers, exposed as `mcp__server__tool`, with `${ENV}` expansion for secrets |
-| **Browser** | The `Browser` tool drives headless Chrome, Chromium or Edge to check web UIs, for example your dev server on `localhost`. It opens pages and reads them as text with numbered elements, clicks, types, scrolls, takes **screenshots the model can see**, and reads console errors and failed requests. Each run uses a throwaway profile without your logins, and requests to cloud-metadata and private addresses are blocked. `venus browser install` downloads Chromium if you have none |
+| **Browser** | The `Browser` tool drives headless Chrome, Chromium or Edge to check web UIs, for example your dev server on `localhost`. It opens pages and reads them as text with numbered elements, clicks, types, scrolls, takes **screenshots the model can see**, and reads console errors and failed requests. Each run uses a throwaway profile without your logins, and requests to cloud-metadata and private addresses are blocked. `ved browser install` downloads Chromium if you have none |
 | **Multimodal** | `--image shot.png`, `@screenshot.png` in prompts, **Ctrl+V / Alt+V pastes the clipboard image** in the terminal (Wayland, X11, macOS and the Windows clipboard from WSL) and in VS Code, `/image [message]`, and the agent can `Read` images |
-| **Monitoring** | `venus monitor` opens a local web page with spend, sessions, model speed and failures, tool errors, safety decisions and approval waits, filtered by time, person, project and model. It reads a privacy-safe usage log (numbers and names only, never content). Point it at a folder of users' logs for a team view. See [docs/monitoring.md](docs/monitoring.md) |
-| **Headless / CI** | `-p`, `--output-format text|json|stream-json`, `--allowed-tools`, exit codes, `venus loop` for monitoring |
-| **SDKs** | Rust (`venus-code-core` crate) and Python (`python/venus_sdk`) |
+| **Monitoring** | `ved monitor` opens a local web page with spend, sessions, model speed and failures, tool errors, safety decisions and approval waits, filtered by time, person, project and model. It reads a privacy-safe usage log (numbers and names only, never content). Point it at a folder of users' logs for a team view. See [docs/monitoring.md](docs/monitoring.md) |
+| **Headless / CI** | `-p`, `--output-format text|json|stream-json`, `--allowed-tools`, exit codes, `ved loop` for monitoring |
+| **SDKs** | Rust (`ved-core` crate) and Python (`python/ved_sdk`) |
 
 ## Checks and language servers
 
@@ -168,19 +169,19 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 ```
 
 * A check runs when the agent edited a file matching `paths` (any edit if empty). `when: "before_finish"` (the default) runs it once, when the agent thinks it is done; `after_edit` runs it after every batch of edits, so keep those fast. A failing check is shown to the agent, which fixes the problem and is checked again, up to 3 rounds.
-* Checks and language servers run inside the OS sandbox like the agent's own commands. In a project's `.venus/settings.json` they count as code execution, so they only apply once you trust the project.
+* Checks and language servers run inside the OS sandbox like the agent's own commands. In a project's `.ved/settings.json` they count as code execution, so they only apply once you trust the project.
 * Language servers are found automatically when installed (`rust-analyzer`, `pyright-langserver`, `basedpyright-langserver`, `pylsp`, `typescript-language-server`, `gopls`, `clangd`). Turn them off with `"lsp": false`; `lsp_wait_ms` (default 3000) is how long to wait for diagnostics after an edit.
 
-## Measuring quality: `venus eval`
+## Measuring quality: `ved eval`
 
 ```bash
-venus eval smoke -m anthropic/claude-sonnet-5-5      # built-in suite of 6 small tasks
-venus eval my-suite.json -j 4 --repeat 3             # your own tasks, 3 attempts each
-venus eval my-suite.json --oracle                    # check the suite itself with its reference solutions
-venus eval --swebench lite.jsonl --limit 20 -m openai/gpt-5.5   # SWE-bench predictions
+ved eval smoke -m anthropic/claude-sonnet-5-5      # built-in suite of 6 small tasks
+ved eval my-suite.json -j 4 --repeat 3             # your own tasks, 3 attempts each
+ved eval my-suite.json --oracle                    # check the suite itself with its reference solutions
+ved eval --swebench lite.jsonl --limit 20 -m openai/gpt-5.5   # SWE-bench predictions
 ```
 
-Each task runs in a fresh git repo through a headless `venus` (bypass mode, sandbox on). Hidden test files are added only after the agent finishes, then the task's `check` commands, run in the sandbox, decide pass or fail. Results land in `results.jsonl` and `summary.md`: pass rate, time, cost and tokens per task. A task looks like:
+Each task runs in a fresh git repo through a headless `ved` (bypass mode, sandbox on). Hidden test files are added only after the agent finishes, then the task's `check` commands, run in the sandbox, decide pass or fail. Results land in `results.jsonl` and `summary.md`: pass rate, time, cost and tokens per task. A task looks like:
 
 ```json
 { "name": "mine", "tasks": [ {
@@ -190,39 +191,39 @@ Each task runs in a fresh git repo through a headless `venus` (bypass mode, sand
     "solution": { "parser.py": "…" },       "timeout_secs": 900 } ] }
 ```
 
-`--swebench` takes SWE-bench instance rows (JSONL), clones each repository at its base commit, lets the agent fix the issue and writes `predictions.jsonl` for the official harness (`python -m swebench.harness.run_evaluation …`), which grades the patches in its own containers. For **Terminal-Bench 2.0**, `python/venus_sdk/harbor_agent.py` plugs Venus into the Harbor runner: `harbor run -d terminal-bench@2.0 --agent-import-path venus_sdk.harbor_agent:VenusAgent -m anthropic/claude-sonnet-5-5`.
+`--swebench` takes SWE-bench instance rows (JSONL), clones each repository at its base commit, lets the agent fix the issue and writes `predictions.jsonl` for the official harness (`python -m swebench.harness.run_evaluation …`), which grades the patches in its own containers. For **Terminal-Bench 2.0**, `python/ved_sdk/harbor_agent.py` plugs Ved into the Harbor runner: `harbor run -d terminal-bench@2.0 --agent-import-path ved_sdk.harbor_agent:VedAgent -m anthropic/claude-sonnet-5-5`.
 
-## Editors and other front-ends: `venus serve`
+## Editors and other front-ends: `ved serve`
 
-`venus serve` is the app server for every surface: `--stdio` for editor extensions, or a WebSocket on `127.0.0.1` that requires the token from `~/.venus/serve.json` and refuses browser origins you haven't allowed. It speaks JSON-RPC. You can create sessions, send messages and commands, stream events, interrupt agents, and answer approvals, plan reviews and confirmations. The full protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+`ved serve` is the app server for every surface: `--stdio` for editor extensions, or a WebSocket on `127.0.0.1` that requires the token from `~/.ved/serve.json` and refuses browser origins you haven't allowed. It speaks JSON-RPC. You can create sessions, send messages and commands, stream events, interrupt agents, and answer approvals, plan reviews and confirmations. The full protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
-**VS Code extension** (`editors/vscode`): a Venus panel in the activity bar with streaming replies, tool cards, todo lists and teammates. Approvals show the diff inline and can open it in an editor tab; plan review has the same three choices as the terminal. *Ask about selection* (`Ctrl+Alt+A`) sends the selected code with your question, and the status bar shows cost and context. Install the `.vsix` from the release with *Extensions: Install from VSIX…*, or build it with `cd editors/vscode && npm ci && npm run package`. The extension runs `venus serve --stdio` in your workspace, so it uses the same settings, keys, sandbox and permission rules as the terminal.
+**VS Code extension** (`editors/vscode`): a Ved panel in the activity bar with streaming replies, tool cards, todo lists and teammates. Approvals show the diff inline and can open it in an editor tab; plan review has the same three choices as the terminal. *Ask about selection* (`Ctrl+Alt+A`) sends the selected code with your question, and the status bar shows cost and context. Install the `.vsix` from the release with *Extensions: Install from VSIX…*, or build it with `cd editors/vscode && npm ci && npm run package`. The extension runs `ved serve --stdio` in your workspace, so it uses the same settings, keys, sandbox and permission rules as the terminal.
 
-## Background jobs: `venus daemon`
+## Background jobs: `ved daemon`
 
 ```bash
-venus daemon add ci-watch --every 30m --prompt "Check CI on my open PRs (gh pr checks) and summarise failures" \
+ved daemon add ci-watch --every 30m --prompt "Check CI on my open PRs (gh pr checks) and summarise failures" \
     --allow "Bash(gh pr:*)" --notify-on change --notify-webhook https://hooks.slack.com/services/…
-venus daemon add deps --cron "0 9 * * 1" --mode accept-edits --allow "Bash(npm outdated:*)" \
+ved daemon add deps --cron "0 9 * * 1" --mode accept-edits --allow "Bash(npm outdated:*)" \
     --prompt "Update minor dependency versions, run the tests, and summarise" --notify-desktop
-venus daemon list            # schedule, next run, last result
-venus daemon run ci-watch    # run now
-venus daemon logs ci-watch   # recent results
-venus daemon start           # run the scheduler (or: venus daemon install, for systemd / launchd)
+ved daemon list            # schedule, next run, last result
+ved daemon run ci-watch    # run now
+ved daemon logs ci-watch   # recent results
+ved daemon start           # run the scheduler (or: ved daemon install, for systemd / launchd)
 ```
 
-Jobs run headless on an interval (`--every 30m|2h|1d`) or a cron line in local time. Nobody is around to approve anything, so jobs are **read-only (plan mode) by default**: anything else needs `--mode` plus `--allow` rules, and the sandbox still applies. Results are logged in `~/.venus/daemon/runs/`. Notifications can go to a Slack, Discord or Teams webhook, to a desktop notification, or to any command (which gets `VENUS_JOB`, `VENUS_STATUS` and `VENUS_RESULT`), and can fire `always`, on `failure`, or on `change` (when the result differs from the last run).
+Jobs run headless on an interval (`--every 30m|2h|1d`) or a cron line in local time. Nobody is around to approve anything, so jobs are **read-only (plan mode) by default**: anything else needs `--mode` plus `--allow` rules, and the sandbox still applies. Results are logged in `~/.ved/daemon/runs/`. Notifications can go to a Slack, Discord or Teams webhook, to a desktop notification, or to any command (which gets `VED_JOB`, `VED_STATUS` and `VED_RESULT`), and can fire `always`, on `failure`, or on `change` (when the result differs from the last run).
 
-## Cloud delegation: `venus cloud run`
+## Cloud delegation: `ved cloud run`
 
 ```bash
-venus cloud run "Upgrade the logging library and fix whatever breaks" --image node:22
-venus cloud run "Add pagination to /api/orders with tests" --pr     # push + open a pull request
+ved cloud run "Upgrade the logging library and fix whatever breaks" --image node:22
+ved cloud run "Add pagination to /api/orders with tests" --pr     # push + open a pull request
 ```
 
-The task runs in a disposable Docker or Podman container (local, or remote via `DOCKER_HOST`) with a fresh clone of your repository. That clone has your HEAD plus uncommitted tracked changes. The agent works there in bypass mode; the container is the sandbox. Its work comes back as the branch `venus/cloud-<id>` in your repository, optionally pushed as a pull request through `gh`. The transcript and result are saved in `~/.venus/cloud/<id>/`.
+The task runs in a disposable Docker or Podman container (local, or remote via `DOCKER_HOST`) with a fresh clone of your repository. That clone has your HEAD plus uncommitted tracked changes. The agent works there in bypass mode; the container is the sandbox. Its work comes back as the branch `ved/cloud-<id>` in your repository, optionally pushed as a pull request through `gh`. The transcript and result are saved in `~/.ved/cloud/<id>/`.
 
-**Your API keys never enter the container.** Model calls go through a proxy on your machine that accepts only a per-run token, allows only the provider's completion endpoint, adds your real key on the way out and stops after `--max-requests` calls. Use an image that has git and your project's toolchain (the default is `buildpack-deps:bookworm`). On macOS, pass `--venus-binary` with a Linux build from the release.
+**Your API keys never enter the container.** Model calls go through a proxy on your machine that accepts only a per-run token, allows only the provider's completion endpoint, adds your real key on the way out and stops after `--max-requests` calls. Use an image that has git and your project's toolchain (the default is `buildpack-deps:bookworm`). On macOS, pass `--ved-binary` with a Linux build from the release.
 
 ## Agent teams
 
@@ -245,7 +246,7 @@ backend ── SendMessage ──► frontend: "endpoint is GET /api/items, retu
 
 ## The interactive interface
 
-`venus` opens a full-screen interface: a scrolling transcript with rendered markdown and syntax-highlighted code, tool calls with collapsible output, coloured diffs, a live todo list, and a multi-line input box. Approvals appear in place of the input box with a **diff preview of the exact change**: `y` allow once, `a` always allow (for this session), `n` deny and type what the agent should do instead. Plans in plan mode are approved the same way.
+`ved` opens a full-screen interface: a scrolling transcript with rendered markdown and syntax-highlighted code, tool calls with collapsible output, coloured diffs, a live todo list, and a multi-line input box. Approvals appear in place of the input box with a **diff preview of the exact change**: `y` allow once, `a` always allow (for this session), `n` deny and type what the agent should do instead. Plans in plan mode are approved the same way.
 
 The status line shows the model, how full the context window is, **session cost in USD**, git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model; prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
 
@@ -258,7 +259,7 @@ The status line shows the model, how full the context window is, **session cost 
 | `pgup` `pgdn` / mouse wheel | scroll; hold `shift` to select text, or `/mouse` to turn capture off |
 | `ctrl+o` · `ctrl+l` · `tab` | expand tool output · redraw · complete a `/command` |
 
-`venus --classic` (or `VENUS_CLASSIC=1`) keeps the line-based prompt; it is also used automatically when the terminal can't host the full-screen view.
+`ved --classic` (or `VED_CLASSIC=1`) keeps the line-based prompt; it is also used automatically when the terminal can't host the full-screen view.
 
 ## Interactive commands
 
@@ -273,18 +274,18 @@ The status line shows the model, how full the context window is, **session cost 
 ## Configuration and extension layout
 
 ```
-~/.venus/
+~/.ved/
   settings.json          user settings (trusted)
-  VENUS.md  memory.md   global instructions / memory
+  VED.md  memory.md   global instructions / memory
   skills/<name>/SKILL.md commands/*.md  agents/*.md
   plugins/<plugin>/      {skills,commands,agents}/ hooks.json mcp.json   (add DISABLED file to switch off)
   trust.json             trusted project settings (by content hash)
   projects/<project>/    sessions/*.jsonl  checkpoints/  memory.md
 <repo>/
-  VENUS.md | AGENTS.md | CLAUDE.md        instructions (nested dirs supported)
-  .venus/settings.json                    project settings (needs trust for risky keys)
-  .venus/settings.local.json              personal, git-ignored
-  .venus/{skills,commands,agents}/        also read from .claude/ for compatibility
+  VED.md | AGENTS.md | CLAUDE.md        instructions (nested dirs supported)
+  .ved/settings.json                    project settings (needs trust for risky keys)
+  .ved/settings.local.json              personal, git-ignored
+  .ved/{skills,commands,agents}/        also read from .claude/ for compatibility
 ```
 
 See [`examples/`](examples) for a full `settings.example.json`, hook scripts, a skill, a command, a reviewer subagent, a plugin, and GitHub Actions / GitLab CI pipelines.
@@ -305,31 +306,31 @@ Events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`,
 
 ## Teams and organisations
 
-Administrators can deploy a **managed policy** (`/etc/venus/managed-settings.json`, or the macOS / Windows equivalent) that users and projects cannot loosen. It can add deny and ask rules, forbid bypass mode, require the sandbox, restrict providers and models, disable features (browser, cloud, MCP and others), allow-list MCP servers, and control updates. Example: [`examples/managed-settings.example.json`](examples/managed-settings.example.json).
+Administrators can deploy a **managed policy** (`/etc/ved/managed-settings.json`, or the macOS / Windows equivalent) that users and projects cannot loosen. It can add deny and ask rules, forbid bypass mode, require the sandbox, restrict providers and models, disable features (browser, cloud, MCP and others), allow-list MCP servers, and control updates. Example: [`examples/managed-settings.example.json`](examples/managed-settings.example.json).
 
-* **Audit log**: hash-chained JSON Lines recording every tool decision, tool result and model call. `venus audit verify` detects edits and deletions, and `venus audit tail` shows recent records.
+* **Audit log**: hash-chained JSON Lines recording every tool decision, tool result and model call. `ved audit verify` detects edits and deletions, and `ved audit tail` shows recent records.
 * **OpenTelemetry**: the same events as OTLP logs, plus token, cost and tool metrics, sent to any collector.
-* `venus policy` shows what is in force.
-* **Team dashboard**: `venus monitor --dir /var/log/venus` shows spend, activity, errors and safety decisions per person and project.
+* `ved policy` shows what is in force.
+* **Team dashboard**: `ved monitor --dir /var/log/ved` shows spend, activity, errors and safety decisions per person and project.
 
 Full guide: [docs/admin.md](docs/admin.md). The documentation is also published as a website from `docs/` (mdBook).
 
 ## Headless & CI
 
 ```bash
-venus -p "Review this PR for bugs" --permission-mode plan --output-format json
-venus -p "Fix lint errors" --permission-mode accept-edits --allowed-tools "Bash(npm run lint:*)" --max-turns 30
-venus loop --every 900 "Check CI status of my open PRs and summarise failures"
+ved -p "Review this PR for bugs" --permission-mode plan --output-format json
+ved -p "Fix lint errors" --permission-mode accept-edits --allowed-tools "Bash(npm run lint:*)" --max-turns 30
+ved loop --every 900 "Check CI status of my open PRs and summarise failures"
 ```
 
-Headless runs never prompt: anything that would ask is denied unless a rule allows it. JSON results include `usage` and `total_cost_usd`; `--output-format stream-json --include-partial-messages` adds `text_delta` events while replies are written. Ready-made pipelines live in `examples/ci/`, including an **`@venus` mention trigger** for issues and PRs.
+Headless runs never prompt: anything that would ask is denied unless a rule allows it. JSON results include `usage` and `total_cost_usd`; `--output-format stream-json --include-partial-messages` adds `text_delta` events while replies are written. Ready-made pipelines live in `examples/ci/`, including an **`@ved` mention trigger** for issues and PRs.
 
 ## Python SDK
 
 ```python
-from venus_sdk import query, run_sync, VenusOptions
+from ved_sdk import query, run_sync, VedOptions
 r = run_sync("Add input validation to api/users.py",
-             VenusOptions(model="anthropic/claude-sonnet-5-5", permission_mode="accept-edits",
+             VedOptions(model="anthropic/claude-sonnet-5-5", permission_mode="accept-edits",
                            allowed_tools=["Bash(pytest:*)"]))
 print(r.result, r.usage)
 ```
@@ -345,11 +346,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT
 ```bash
 cargo build && cargo test                         # unit tests (security, checkpoints, providers…)
 python3 -m unittest discover python/tests -v      # end-to-end + SDK tests (mock model, no API key)
-VENUS_MOCK_SCRIPT=script.json venus -m mock/x   # drive the agent with a scripted mock model
+VED_MOCK_SCRIPT=script.json ved -m mock/x   # drive the agent with a scripted mock model
 ```
 
 ```
-crates/venus-core/src/
+crates/ved-core/src/
   agent.rs        the loop: model → permission → hooks → tool → redaction → repeat
   runtime.rs      assembles an Agent (settings, MCP, sessions, subagent factory)
   providers/      anthropic.rs, openai.rs (all OpenAI-compatible servers), mock.rs
@@ -357,8 +358,8 @@ crates/venus-core/src/
   team.rs         agent teams: task board, mailboxes, actors, headless driver
   tools/          fs.rs, bash.rs, web.rs, meta.rs (Todo, Skill, Memory, ExitPlanMode, Task, MCP), team.rs
   session.rs checkpoint.rs compaction.rs hooks.rs mcp.rs worktree.rs extensions.rs instructions.rs prompt.rs
-crates/venus-cli/src/   main.rs (args, headless, doctor/trust/sessions/loop), repl.rs, term.rs
-python/                  venus_sdk/, tests/, examples/echo_mcp_server.py
+crates/ved-cli/src/   main.rs (args, headless, doctor/trust/sessions/loop), repl.rs, term.rs
+python/                  ved_sdk/, tests/, examples/echo_mcp_server.py
 ```
 
 Roadmap and capability status: [docs/ROADMAP.md](docs/ROADMAP.md).

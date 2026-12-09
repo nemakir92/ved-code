@@ -2,7 +2,7 @@
 
 [Introduction](introduction.md)
 
-# Using Venus
+# Using Ved
 
 - [Getting started](getting-started.md)
 - [Configuration reference](configuration.md)
@@ -14,7 +14,7 @@
 - [Administration: policy, audit, telemetry](admin.md)
 - [Security model](SECURITY.md)
 
-# Building on Venus
+# Building on Ved
 
-- [`venus serve` protocol](PROTOCOL.md)
+- [`ved serve` protocol](PROTOCOL.md)
 - [Roadmap and capability status](ROADMAP.md)

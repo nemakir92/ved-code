@@ -1,4 +1,4 @@
-# Contributing to Venus Code
+# Contributing to Ved
 
 Thanks for helping! Bug reports, docs fixes, new tools and provider adapters are all welcome.
 
@@ -14,7 +14,7 @@ You need Rust (stable), Python 3, git and, on Linux, `bubblewrap` and `ripgrep`.
 ```bash
 cargo build
 cargo test                                          # unit tests
-python3 -m unittest discover python/tests -v        # end-to-end tests against target/debug/venus
+python3 -m unittest discover python/tests -v        # end-to-end tests against target/debug/ved
 cargo fmt --all --check && cargo clippy --all-targets
 cargo deny check                                    # licences, advisories, sources
 ```
@@ -32,10 +32,10 @@ cd editors/vscode && npm ci && npm run compile && npm test && npm run package
 
 | Path | What |
 |---|---|
-| `crates/venus-core` | the agent runtime: loop, providers, tools, permissions, sandbox, MCP, teams |
-| `crates/venus-cli` | the `venus` binary: TUI, classic REPL, headless, serve, daemon, eval, cloud |
-| `python/venus_sdk` | Python SDK and the Harbor (Terminal-Bench) adapter |
-| `editors/vscode` | VS Code extension (talks to `venus serve --stdio`) |
+| `crates/ved-core` | the agent runtime: loop, providers, tools, permissions, sandbox, MCP, teams |
+| `crates/ved-cli` | the `ved` binary: TUI, classic REPL, headless, serve, daemon, eval, cloud |
+| `python/ved_sdk` | Python SDK and the Harbor (Terminal-Bench) adapter |
+| `editors/vscode` | VS Code extension (talks to `ved serve --stdio`) |
 | `docs/` | user and admin docs, protocol, security model, roadmap (published as the docs site) |
 
 ## Guidelines

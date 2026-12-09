@@ -3,6 +3,20 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.10.0
+**Renamed: Venus Code is now Ved.**
+- The command is `ved`; the settings folder is `~/.ved`; project files are `.ved/` and `VED.md`;
+  environment variables use the `VED_` prefix; the repository is `nemakir92/ved-code`.
+- Clean break: Ved does not read `~/.venus`, `VENUS_*` variables, `VENUS.md` or keys stored by
+  Venus Code. Run `ved` to sign in again. Compatibility with the earlier name (Vector Code) is gone
+  too.
+- Ved still keeps the agent away from `~/.venus` and `~/.vector` (hidden in the sandbox, reads and
+  writes denied), because they may hold API keys from before the rename.
+- The installer points out an old `venus` command if one is still installed.
+- Renamed throughout: crates `ved-core` / `ved-code`, Python package `ved_sdk`, VS Code extension
+  `ved-code` (commands `ved.*`), Homebrew formula `ved`, release archives `ved-<target>.tar.gz`,
+  OpenTelemetry names `ved.*`, worktree branches `ved/<id>`, snapshots `refs/ved/snapshots`.
+
 ## 0.9.0
 **Monitoring.**
 - `venus monitor` opens a local web page: spend, sessions (with running ones), model calls with

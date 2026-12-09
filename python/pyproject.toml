@@ -3,11 +3,11 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "venus-code-sdk"
+name = "ved-code-sdk"
 version = "0.3.0"
-description = "Python Agent SDK for Venus Code"
+description = "Python Agent SDK for Ved"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 
 [tool.setuptools]
-packages = ["venus_sdk"]
+packages = ["ved_sdk"]

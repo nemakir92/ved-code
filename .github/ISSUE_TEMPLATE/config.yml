@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/nemakir92/venus-code/security/advisories/new
+    url: https://github.com/nemakir92/ved-code/security/advisories/new
     about: Please report security problems privately.
   - name: Documentation
-    url: https://nemakir92.github.io/venus-code/
+    url: https://nemakir92.github.io/ved-code/
     about: Install, configuration, admin and protocol docs.

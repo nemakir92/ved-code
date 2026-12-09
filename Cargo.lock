@@ -3764,8 +3764,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "venus-code"
-version = "0.9.0"
+name = "ved-code"
+version = "0.10.0"
 dependencies = [
  "ansi-to-tui",
  "anyhow",
@@ -3794,12 +3794,12 @@ dependencies = [
  "tokio-tungstenite",
  "unicode-width 0.2.3",
  "uuid",
- "venus-code-core",
+ "ved-core",
 ]
 
 [[package]]
-name = "venus-code-core"
-version = "0.9.0"
+name = "ved-core"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "async-trait",

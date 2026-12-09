@@ -1,12 +1,12 @@
 [book]
-title = "Venus Code"
+title = "Ved"
 description = "A secure, model-agnostic agentic coding harness"
-authors = ["Venus Code contributors"]
+authors = ["Ved contributors"]
 language = "en"
 src = "docs"
 
 [output.html]
-git-repository-url = "https://github.com/nemakir92/venus-code"
-edit-url-template = "https://github.com/nemakir92/venus-code/edit/main/{path}"
+git-repository-url = "https://github.com/nemakir92/ved-code"
+edit-url-template = "https://github.com/nemakir92/ved-code/edit/main/{path}"
 default-theme = "navy"
 preferred-dark-theme = "navy"

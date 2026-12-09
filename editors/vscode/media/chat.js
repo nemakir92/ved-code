@@ -1,4 +1,4 @@
-// Venus chat panel. Everything from the agent is HTML-escaped before formatting.
+// Ved chat panel. Everything from the agent is HTML-escaped before formatting.
 /* eslint-disable no-undef */
 (function () {
   "use strict";
@@ -281,7 +281,7 @@
       '<div class="opts">' +
       '<button class="opt sel" data-d="once"><span class="n">1</span>Yes</button>' +
       '<button class="opt" data-d="always"><span class="n">2</span>Yes, and don’t ask again for <code>' + esc(r.rule) + "</code> this session</button>" +
-      '<button class="opt" data-d="deny"><span class="n">3</span>No, and tell Venus what to do differently</button></div>';
+      '<button class="opt" data-d="deny"><span class="n">3</span>No, and tell Ved what to do differently</button></div>';
     c.dataset.req = r.requestId;
     cards[r.requestId] = c;
     c.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => choose(r.requestId, b.dataset.d)));
@@ -296,7 +296,7 @@
     if (d === "deny" && !c.querySelector("textarea")) {
       const t = el("textarea");
       t.rows = 2;
-      t.placeholder = "Tell Venus what to do instead (Enter to send, empty to just stop)";
+      t.placeholder = "Tell Ved what to do instead (Enter to send, empty to just stop)";
       c.appendChild(t);
       t.focus();
       t.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); finish(req, "deny", t.value); } if (ev.key === "Escape") finish(req, "deny", ""); });
@@ -320,7 +320,7 @@
   }
   function plan(r) {
     const c = el("div", "card ask",
-      "<h3>Ready to code?</h3><div class=\"sub\">Here is Venus’s plan:</div><div class=\"md\">" + md(r.plan) + "</div>" +
+      "<h3>Ready to code?</h3><div class=\"sub\">Here is Ved’s plan:</div><div class=\"md\">" + md(r.plan) + "</div>" +
       '<div class="opts"><button class="opt sel" data-m="accept-edits"><span class="n">1</span>Yes, and edit automatically</button>' +
       '<button class="opt" data-m="default"><span class="n">2</span>Yes, and ask before each edit</button>' +
       '<button class="opt" data-m=""><span class="n">3</span>No, keep planning</button></div>');
@@ -356,7 +356,7 @@
     const c = el("div", "card signin");
     c.innerHTML =
       "<h3>Connect a model</h3>" +
-      '<div class="sub">' + esc(message || "Venus needs an API key to talk to a model.") + " Keys are stored in your OS keychain (or a file only you can read), never in settings.</div>" +
+      '<div class="sub">' + esc(message || "Ved needs an API key to talk to a model.") + " Keys are stored in your OS keychain (or a file only you can read), never in settings.</div>" +
       "<label>Provider</label><select id=\"sp\">" + PROVIDERS.map((p) => '<option value="' + p.id + '"' + (p.id === provider ? " selected" : "") + ">" + esc(p.label) + "</option>").join("") + "</select>" +
       '<label id="kl">API key <button class="link" id="getkey">Get a key ↗</button></label><input id="sk" type="password" placeholder="Paste your key" autocomplete="off">' +
       "<label>Model</label><select id=\"sm\"></select>" +
@@ -533,7 +533,7 @@
       case "confirm": confirmCard(m.req); break;
       case "notice": add(el("div", "notice", esc(m.text))); break;
       case "error": add(el("div", "error", esc(m.text))); break;
-      case "stopped": setRunning(false); add(el("div", "error", "Venus stopped: " + esc(m.text) + "\nSend a message to start again.")); break;
+      case "stopped": setRunning(false); add(el("div", "error", "Ved stopped: " + esc(m.text) + "\nSend a message to start again.")); break;
       case "starting": stats.textContent = "Starting…"; break;
       case "clear":
         log.innerHTML = "";
@@ -555,7 +555,7 @@
       case "signinError": { const x = document.querySelector("#smsg"); if (x) x.textContent = m.text; break; }
       case "signedIn": { const s = document.querySelector(".card.signin"); if (s) s.remove(); break; }
       case "trustPrompt": {
-        const c = el("div", "card ask", "<h3>Trust this project’s settings?</h3><div class=\"sub\">This folder has <code>.venus/settings.json</code> that can run hooks, start MCP servers, add checks and allow-rules. It is ignored until you trust it.</div>" +
+        const c = el("div", "card ask", "<h3>Trust this project’s settings?</h3><div class=\"sub\">This folder has <code>.ved/settings.json</code> that can run hooks, start MCP servers, add checks and allow-rules. It is ignored until you trust it.</div>" +
           '<div class="row"><button class="btn" data-t="trust">Trust and restart</button><button class="btn ghost" data-t="review">Review settings</button></div>');
         c.querySelector("[data-t=trust]").addEventListener("click", () => vscode.postMessage({ type: "trust" }));
         c.querySelector("[data-t=review]").addEventListener("click", () => vscode.postMessage({ type: "reviewSettings" }));
@@ -567,7 +567,7 @@
         ctxBox.hidden = false;
         ctxBtn.textContent = "⧉ " + m.file + (m.selection ? ":" + m.selection.start + (m.selection.end !== m.selection.start ? "-" + m.selection.end : "") : "");
         ctxBtn.classList.toggle("off", !m.include);
-        ctxBtn.title = m.include ? "Venus sees this file" + (m.selection ? " and selection" : "") + " (click to stop sharing)" : "Not shared (click to share)";
+        ctxBtn.title = m.include ? "Ved sees this file" + (m.selection ? " and selection" : "") + " (click to stop sharing)" : "Not shared (click to share)";
         break;
       }
       case "files": {

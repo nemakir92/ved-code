@@ -1,12 +1,12 @@
 # Monitoring
 
-`venus monitor` opens a web page that shows what Venus has been doing: spend, sessions, model
+`ved monitor` opens a web page that shows what Ved has been doing: spend, sessions, model
 speed and failures, tool calls and their errors, what the safety layers stopped, and how long
 approvals waited. It reads local files, needs no server or account, and changes nothing.
 
 ```bash
-venus monitor            # opens http://127.0.0.1:8787/#token=… in your browser
-venus monitor --summary  # the same numbers as JSON, for scripts (add --days 30)
+ved monitor            # opens http://127.0.0.1:8787/#token=… in your browser
+ved monitor --summary  # the same numbers as JSON, for scripts (add --days 30)
 ```
 
 ## What the page shows
@@ -24,20 +24,20 @@ venus monitor --summary  # the same numbers as JSON, for scripts (add --days 30)
 | Sessions | Every session: running, ended, failed or stopped, with length, project, where it ran, model, spend and errors |
 | Projects | Per-project totals |
 
-Filters at the top (time range, person, project, where Venus ran, model) apply to the whole
+Filters at the top (time range, person, project, where Ved ran, model) apply to the whole
 page. It refreshes every 15 seconds while the tab is visible. Every chart has a table view.
 Spend uses the prices in your settings. Calls to models without a price (such as local
 models) are counted but shown as "no price", and the page says when spend is a lower bound.
 
 ## The usage log
 
-The page reads the **usage log**, which Venus writes by default to `~/.venus/usage/`
+The page reads the **usage log**, which Ved writes by default to `~/.ved/usage/`
 (`usage-YYYY-MM.jsonl`, readable only by you). It records numbers and names only:
 
 - for each model call: the model, tokens, cost, how long it took, or why it failed;
 - for each tool call: the tool name, the permission decision, how long an approval waited,
   how long the tool ran and whether it returned an error;
-- for each session: when it started and ended, the project folder's name, and where Venus ran
+- for each session: when it started and ended, the project folder's name, and where Ved ran
   (terminal, headless, VS Code, background job, evaluation).
 
 It never records prompts, replies, commands, file paths, URLs, tool input or tool output.
@@ -47,27 +47,27 @@ Monthly files older than six months are deleted.
 { "usage_log": { "enabled": true, "dir": null, "retention_months": 6 } }
 ```
 
-Only your own `~/.venus/settings.json` can change this (project settings cannot). Set
+Only your own `~/.ved/settings.json` can change this (project settings cannot). Set
 `"enabled": false` to stop recording; `retention_months: 0` keeps everything.
 
 ## For a team
 
 Point the page at a folder that holds several people's logs. Subfolders are searched (up to
-three levels), so a layout such as `/var/log/venus/<user>/` works as is:
+three levels), so a layout such as `/var/log/ved/<user>/` works as is:
 
 ```bash
-venus monitor --dir /var/log/venus --title "Platform team"
+ved monitor --dir /var/log/ved --title "Platform team"
 ```
 
 The folder can hold usage logs or the [audit log](admin.md#audit-log) (the page reads the
 same records from either; where a folder has both, it reads the usage log so nothing is
 counted twice). A managed policy that sets `audit.dir` to a shared location, for example
-`/var/log/venus/{user}`, gives one folder per person.
+`/var/log/ved/{user}`, gives one folder per person.
 
 To share the page with others, run it on a machine that can read the folder:
 
 ```bash
-VENUS_MONITOR_TOKEN=$(openssl rand -hex 24) venus monitor --host 0.0.0.0 --port 8787 --no-open --dir /var/log/venus
+VED_MONITOR_TOKEN=$(openssl rand -hex 24) ved monitor --host 0.0.0.0 --port 8787 --no-open --dir /var/log/ved
 ```
 
 Give people the printed link. For anything beyond a trusted network, put it behind your
@@ -82,7 +82,7 @@ logs and metrics.
 - The page listens on `127.0.0.1` unless you pass `--host`.
 - Every data request needs the token from the printed link. The token travels in the link's
   `#` part (which browsers never send to servers) and then in a request header; the page
-  removes it from the address bar. `VENUS_MONITOR_TOKEN` sets a fixed token (16 characters or
+  removes it from the address bar. `VED_MONITOR_TOKEN` sets a fixed token (16 characters or
   more); otherwise a new random one is made each time.
 - On `127.0.0.1` the server only answers requests addressed to `127.0.0.1` or `localhost`,
   so other websites cannot reach it through DNS tricks.

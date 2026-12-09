@@ -1,6 +1,6 @@
 # Security policy
 
-Venus Code runs a language model that can read your code and run commands, so security problems
+Ved runs a language model that can read your code and run commands, so security problems
 in it matter. Thank you for reporting them responsibly.
 
 ## Reporting a vulnerability
@@ -9,7 +9,7 @@ in it matter. Thank you for reporting them responsibly.
 **Security → Report a vulnerability** on this repository (private vulnerability reporting).
 
 Include what you can:
-- the version (`venus --version`) and OS;
+- the version (`ved --version`) and OS;
 - what an attacker controls (a repository, a web page, an MCP server, a model reply…);
 - steps or a proof of concept, and what happens versus what should.
 
@@ -25,9 +25,9 @@ Anything that lets content the user didn't approve cause effects they didn't app
 - escaping the OS sandbox or the permission system (hard guards, protected paths, deny rules);
 - reading stored API keys or other credentials from inside an agent session;
 - prompt injection that leads to actions **without** the approvals the current mode requires;
-- `venus serve` accepting connections it shouldn't (token or origin checks);
+- `ved serve` accepting connections it shouldn't (token or origin checks);
 - the cloud proxy leaking keys or forwarding beyond the model endpoint;
-- tampering with releases, the installer or `venus update` verification;
+- tampering with releases, the installer or `ved update` verification;
 - managed-settings policies that can be bypassed by a user or repository.
 
 Out of scope: things the user explicitly allowed (bypass mode, `--dangerously-skip-sandbox`,
@@ -35,7 +35,7 @@ allow-rules they wrote), model output quality, and attacks needing an already-co
 
 ## Supported versions
 
-Only the latest release gets security fixes. `venus update` installs it.
+Only the latest release gets security fixes. `ved update` installs it.
 
 ## How we verify releases
 

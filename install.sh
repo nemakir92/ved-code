@@ -1,26 +1,26 @@
 #!/bin/sh
-# Venus Code installer
+# Ved installer
 #
-#   curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nemakir92/ved-code/main/install.sh | sh
 #
 # Options (flags after `sh -s --`, or environment variables):
-#   --version vX.Y.Z   | VENUS_VERSION        install a specific release (default: latest)
-#   --dir PATH         | VENUS_INSTALL_DIR    install directory (default: ~/.local/bin)
-#   --repo OWNER/NAME  | VENUS_REPO           GitHub repository to download from
-#                      | VENUS_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
-#                      | VENUS_TARGET         override the detected target triple
+#   --version vX.Y.Z   | VED_VERSION        install a specific release (default: latest)
+#   --dir PATH         | VED_INSTALL_DIR    install directory (default: ~/.local/bin)
+#   --repo OWNER/NAME  | VED_REPO           GitHub repository to download from
+#                      | VED_DOWNLOAD_BASE  base URL of the release assets (mirror, or file:///dir for offline)
+#                      | VED_TARGET         override the detected target triple
 #   --uninstall                                remove the installed binary
-#   VENUS_VERIFY_ATTESTATION=1                 also verify the GitHub build-provenance attestation (needs gh)
+#   VED_VERIFY_ATTESTATION=1                 also verify the GitHub build-provenance attestation (needs gh)
 #
 # Every download is verified against its published SHA-256 checksum before anything is installed.
 # No sudo is needed for the default install location.
 
 set -eu
 
-REPO="${VENUS_REPO:-nemakir92/venus-code}"
-VERSION="${VENUS_VERSION:-latest}"
-INSTALL_DIR="${VENUS_INSTALL_DIR:-$HOME/.local/bin}"
-BASE="${VENUS_DOWNLOAD_BASE:-}"
+REPO="${VED_REPO:-nemakir92/ved-code}"
+VERSION="${VED_VERSION:-latest}"
+INSTALL_DIR="${VED_INSTALL_DIR:-$HOME/.local/bin}"
+BASE="${VED_DOWNLOAD_BASE:-}"
 UNINSTALL=0
 
 while [ $# -gt 0 ]; do
@@ -40,12 +40,8 @@ warn() { printf '%s!%s %s\n' "$Y" "$N" "$*" >&2; }
 die()  { printf '%serror:%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
 
 if [ "$UNINSTALL" = 1 ]; then
-  rm -f "$INSTALL_DIR/venus" && info "removed $INSTALL_DIR/venus"
-  legacy="$INSTALL_DIR/vector"
-  if [ -x "$legacy" ] && "$legacy" --help 2>/dev/null | head -n 1 | grep -q "Vector Code"; then
-    rm -f "$legacy" && info "removed the old $legacy"
-  fi
-  info "your settings, sessions and memory remain in ~/.venus (delete it manually if you want them gone)"
+  rm -f "$INSTALL_DIR/ved" && info "removed $INSTALL_DIR/ved"
+  info "your settings, sessions and memory remain in ~/.ved (delete it manually if you want them gone)"
   exit 0
 fi
 
@@ -66,8 +62,8 @@ esac
 if [ "$os" = Darwin ] && [ "$arch_part" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = 1 ]; then
   arch_part="aarch64"
 fi
-TARGET="${VENUS_TARGET:-${arch_part}-${os_part}}"
-ASSET="venus-${TARGET}.tar.gz"
+TARGET="${VED_TARGET:-${arch_part}-${os_part}}"
+ASSET="ved-${TARGET}.tar.gz"
 
 if [ -z "$BASE" ]; then
   if [ "$VERSION" = latest ]; then
@@ -95,13 +91,13 @@ else
 fi
 command -v tar >/dev/null 2>&1 || die "tar is required"
 
-TMP="$(mktemp -d 2>/dev/null || mktemp -d -t venus)"
+TMP="$(mktemp -d 2>/dev/null || mktemp -d -t ved)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # ---- download + verify --------------------------------------------------------------
-info "downloading Venus Code ($VERSION) for $TARGET"
+info "downloading Ved ($VERSION) for $TARGET"
 fetch "$BASE/$ASSET" "$TMP/$ASSET" || die "download failed: $BASE/$ASSET
-  (is there a published release for $TARGET? set VENUS_REPO / --version if needed)"
+  (is there a published release for $TARGET? set VED_REPO / --version if needed)"
 fetch "$BASE/$ASSET.sha256" "$TMP/$ASSET.sha256" || die "checksum file missing: $BASE/$ASSET.sha256 — refusing to install unverified binary"
 
 expected="$(awk '{print $1}' "$TMP/$ASSET.sha256" | tr 'A-F' 'a-f')"
@@ -112,35 +108,34 @@ actual="$(sha256 "$TMP/$ASSET")"
 info "checksum verified ${G}✓${N}"
 
 # Optional: prove the archive came from this repository's release workflow (GitHub attestation).
-if [ "${VENUS_VERIFY_ATTESTATION:-}" = 1 ]; then
-  command -v gh >/dev/null 2>&1 || die "VENUS_VERIFY_ATTESTATION=1 needs the GitHub CLI (gh), logged in"
+if [ "${VED_VERIFY_ATTESTATION:-}" = 1 ]; then
+  command -v gh >/dev/null 2>&1 || die "VED_VERIFY_ATTESTATION=1 needs the GitHub CLI (gh), logged in"
   gh attestation verify "$TMP/$ASSET" --repo "$REPO" >/dev/null 2>&1 || die "build provenance could not be verified for $ASSET — not installing"
   info "build provenance verified ${G}✓${N}"
 fi
 
 tar -xzf "$TMP/$ASSET" -C "$TMP"
-BIN="$(find "$TMP" -type f -name venus | head -n 1)"
-[ -n "$BIN" ] || die "archive does not contain a 'venus' binary"
+BIN="$(find "$TMP" -type f -name ved | head -n 1)"
+[ -n "$BIN" ] || die "archive does not contain a 'ved' binary"
 
 # ---- install ------------------------------------------------------------------------
-mkdir -p "$INSTALL_DIR" || die "cannot create $INSTALL_DIR (try --dir or VENUS_INSTALL_DIR)"
+mkdir -p "$INSTALL_DIR" || die "cannot create $INSTALL_DIR (try --dir or VED_INSTALL_DIR)"
 [ -w "$INSTALL_DIR" ] || die "$INSTALL_DIR is not writable (choose another --dir; avoid installing with sudo)"
 chmod 0755 "$BIN"
-mv -f "$BIN" "$INSTALL_DIR/venus.tmp.$$"
-mv -f "$INSTALL_DIR/venus.tmp.$$" "$INSTALL_DIR/venus"   # atomic replace
-if [ "$os" = Darwin ]; then xattr -d com.apple.quarantine "$INSTALL_DIR/venus" 2>/dev/null || true; fi
+mv -f "$BIN" "$INSTALL_DIR/ved.tmp.$$"
+mv -f "$INSTALL_DIR/ved.tmp.$$" "$INSTALL_DIR/ved"   # atomic replace
+if [ "$os" = Darwin ]; then xattr -d com.apple.quarantine "$INSTALL_DIR/ved" 2>/dev/null || true; fi
 
-ver="$("$INSTALL_DIR/venus" --version 2>/dev/null || echo "venus (version unknown)")"
-info "installed ${G}${ver}${N} to $INSTALL_DIR/venus"
+ver="$("$INSTALL_DIR/ved" --version 2>/dev/null || echo "ved (version unknown)")"
+info "installed ${G}${ver}${N} to $INSTALL_DIR/ved"
 
-# ---- clean up the pre-rename `vector` binary (only if it is ours, not e.g. Datadog Vector) --
-remove_legacy() {
-  legacy="$INSTALL_DIR/vector"
-  if [ -x "$legacy" ] && "$legacy" --help 2>/dev/null | head -n 1 | grep -q "Vector Code"; then
-    rm -f "$legacy" && info "removed the old 'vector' command (Vector Code is now Venus Code — use 'venus')"
-  fi
-}
-remove_legacy
+# ---- point out the pre-rename `venus` command (Ved was called Venus Code) ----------------
+# Ved does not use its settings or keys. We only mention it; removing it is your call.
+old="$INSTALL_DIR/venus"
+if [ -x "$old" ] && "$old" --version 2>/dev/null | grep -q '^venus '; then
+  warn "the old 'venus' command (Venus Code) is still installed. Ved does not use its settings or keys."
+  warn "  to remove it and its data:  rm $old && rm -rf ~/.venus"
+fi
 
 # ---- PATH + recommended dependencies ------------------------------------------------
 case ":$PATH:" in
@@ -170,4 +165,4 @@ if [ -n "$missing" ]; then
   fi
 fi
 
-printf '\n%sNext:%s\n  export ANTHROPIC_API_KEY=...   %s# or OPENAI_API_KEY, or use a local model: venus -m ollama/qwen2.5-coder:32b%s\n  venus doctor\n  cd your-project && venus\n' "$B" "$N" "$Y" "$N"
+printf '\n%sNext:%s\n  export ANTHROPIC_API_KEY=...   %s# or OPENAI_API_KEY, or use a local model: ved -m ollama/qwen2.5-coder:32b%s\n  ved doctor\n  cd your-project && ved\n' "$B" "$N" "$Y" "$N"

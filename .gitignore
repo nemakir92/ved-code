@@ -1,6 +1,6 @@
 target/
-.venus/settings.local.json
-.venus/worktrees/
+.ved/settings.local.json
+.ved/worktrees/
 __pycache__/
 *.pyc
 book/

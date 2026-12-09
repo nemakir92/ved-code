@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/venus-core", "crates/venus-cli"]
+members = ["crates/ved-core", "crates/ved-cli"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 license = "MIT"
 

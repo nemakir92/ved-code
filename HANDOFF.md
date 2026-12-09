@@ -1,14 +1,15 @@
-# Venus Code: handoff notes
+# Ved: handoff notes
 
 Read this first when picking up development in a new session, with any assistant or account.
 It says where the project stands, how the owner works, and how changes are built, tested and
-released. Code-level rules for agents are in `VENUS.md`; the design is in `docs/` (published at
-https://nemakir92.github.io/venus-code/).
+released. Code-level rules for agents are in `VED.md`; the design is in `docs/` (published at
+https://nemakir92.github.io/ved-code/).
 
 ## Where things stand
 
-- **Current release: v0.9.0** (tag `v0.9.0` on `main`). Everything listed in `CHANGELOG.md` is shipped.
-- Repository: https://github.com/nemakir92/venus-code (public). Owner: `nemakir92`.
+- **Current release: v0.10.0** (tag `v0.10.0` on `main`). Ved was called **Venus Code** up to
+  v0.9.0; v0.10.0 renamed everything (clean break, no settings migration). Everything listed in `CHANGELOG.md` is shipped.
+- Repository: https://github.com/nemakir92/ved-code (public). Owner: `nemakir92`.
 - CI, Release and Docs workflows are green; GitHub Pages is on (source: GitHub Actions).
 - The Homebrew tap (`nemakir92/homebrew-tap` + `HOMEBREW_TAP_TOKEN` secret) is optional; the
   release workflow skips the tap update when the secret is missing.
@@ -19,15 +20,16 @@ https://nemakir92.github.io/venus-code/).
 | --- | --- |
 | 0.1–0.3 | Agent loop, tools, permissions, bubblewrap/Seatbelt sandbox, credentials, curl installer |
 | 0.4 | Tier 1: full-screen TUI, MCP, hooks, skills, subagents, agent teams, checkpoints, worktrees |
-| 0.5 | Tier 2: SSE streaming, `ApplyPatch`, checks, LSP + `Symbols`, `venus eval`, prompt caching, staged compaction, small model |
+| 0.5 | Tier 2: SSE streaming, `ApplyPatch`, checks, LSP + `Symbols`, `ved eval`, prompt caching, staged compaction, small model |
 | 0.5.1 | Sandbox fix: credential dirs that are symlinks (WSL `~/.aws`) hidden at their real target; sandbox self-test |
-| 0.6 | Tier 3: `venus serve` (JSON-RPC), VS Code extension, `venus daemon`, `venus cloud run` |
+| 0.6 | Tier 3: `ved serve` (JSON-RPC), VS Code extension, `ved daemon`, `ved cloud run` |
 | 0.6.1 | VS Code extension rebuilt in the style of Claude Code's (native diffs, in-panel sign-in) |
 | 0.6.2 | `Browser` tool (Chrome DevTools Protocol) and clipboard image paste |
 | 0.7.0 | Tier 4: signed releases (attestations, SBOM, cargo-deny), Homebrew, managed policy, audit log, OpenTelemetry, docs site, community files |
 | 0.7.1 | Fix: agent-team stop race (teammates could miss a stop request and hang 10 s) |
 | 0.8.0 | Reasoning controls: effort/thinking settings, `/effort`, `/think`, ultrathink, thinking display, Claude thinking round-trip |
-| 0.9.0 | Monitoring: `venus monitor` web page, privacy-safe usage log, team view, richer audit/OTel records |
+| 0.10.0 | Renamed from Venus Code to Ved (command `ved`, repo `nemakir92/ved-code`) |
+| 0.9.0 | Monitoring: `ved monitor` web page, privacy-safe usage log, team view, richer audit/OTel records |
 
 ### Deliberately deferred
 
@@ -40,19 +42,19 @@ In the owner's agreed order of payoff (see also `docs/ROADMAP.md`):
 
 1. **Cleanup (v0.8.1):** replace `chrono` with `jiff` and drop the RUSTSEC-2026-0543 exception in
    `deny.toml`; move GitHub Actions off deprecated Node 20; fix `ResourceWarning`s in the Python tests.
-2. **More surfaces:** JetBrains plugin and TypeScript SDK on the `venus serve` protocol; session
+2. **More surfaces:** JetBrains plugin and TypeScript SDK on the `ved serve` protocol; session
    handoff between devices.
-3. **Plugin marketplace:** `venus plugin install <git-url>` with pinned hashes and signature checks.
+3. **Plugin marketplace:** `ved plugin install <git-url>` with pinned hashes and signature checks.
 4. **Voice and computer use:** push-to-talk with local Whisper; desktop control with per-app approval.
 5. **Native Windows sandbox.**
 
 ## How the owner works
 
-- Windows with **WSL2 (Ubuntu)**. Repo checkout: `~/ai/venus-code`. Downloads go to `~/ai/v4`.
+- Windows with **WSL2 (Ubuntu)**. Repo checkout: `~/ai/ved-code`. Downloads go to `~/ai/v4`.
 - The owner usually applies changes as a **patch file** made against the current `main`, rather
   than pulling a branch. Deliver: the `.patch`, a Linux x86_64 binary tarball
-  (`venus-x86_64-unknown-linux-gnu.tar.gz` + `.sha256`), and the VS Code extension **zipped**
-  (`venus-code-X.Y.Z-vsix.zip`) because a bare `.vsix` can't be downloaded from the chat.
+  (`ved-x86_64-unknown-linux-gnu.tar.gz` + `.sha256`), and the VS Code extension **zipped**
+  (`ved-code-X.Y.Z-vsix.zip`) because a bare `.vsix` can't be downloaded from the chat.
 - Hard requirement from the owner: **"The harness should have all security measures."** API keys
   must never be readable by the agent. Treat any change that weakens a security layer as a bug.
 - Installation must work with `curl`, not `cargo`.
@@ -60,7 +62,7 @@ In the owner's agreed order of payoff (see also `docs/ROADMAP.md`):
 ### Publishing a release
 
 ```bash
-cd ~/ai/venus-code
+cd ~/ai/ved-code
 git switch release-v04 && git pull --ff-only origin main
 git apply ~/ai/v4/vXYZ.patch
 git add -A && git commit -m "vX.Y.Z: <summary>"
@@ -72,12 +74,12 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 triggers `release.yml`. After it is green, check from the published release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/nemakir92/venus-code/main/install.sh | VENUS_VERIFY_ATTESTATION=1 sh
-venus --version
-gh attestation verify venus-x86_64-unknown-linux-gnu.tar.gz --repo nemakir92/venus-code
+curl -fsSL https://raw.githubusercontent.com/nemakir92/ved-code/main/install.sh | VED_VERIFY_ATTESTATION=1 sh
+ved --version
+gh attestation verify ved-x86_64-unknown-linux-gnu.tar.gz --repo nemakir92/ved-code
 ```
 
-Installing a local extension build: `unzip -o venus-code-X.Y.Z-vsix.zip && code --install-extension ~/ai/v4/venus-code-X.Y.Z.vsix`.
+Installing a local extension build: `unzip -o ved-code-X.Y.Z-vsix.zip && code --install-extension ~/ai/v4/ved-code-X.Y.Z.vsix`.
 
 ## Making a change
 
@@ -101,37 +103,37 @@ cargo deny check                                               # advisories need
 
 ### Testing conventions
 
-- **Mock provider:** `-m mock/m` with `VENUS_MOCK_SCRIPT=<file.json>` (a list of steps; each step a
-  list of `{"text"}`, `{"thinking"}` or `{"tool", "input"}` blocks). `VENUS_MOCK_RECORD=<file>`
+- **Mock provider:** `-m mock/m` with `VED_MOCK_SCRIPT=<file.json>` (a list of steps; each step a
+  list of `{"text"}`, `{"thinking"}` or `{"tool", "input"}` blocks). `VED_MOCK_RECORD=<file>`
   writes one JSON line per request (model, reasoning, message count) for assertions.
-  `VENUS_MOCK_STREAM_MS` slows streaming for UI screenshots.
+  `VED_MOCK_STREAM_MS` slows streaming for UI screenshots.
 - **End-to-end tests** (`python/tests/test_e2e.py`) run the real binary headless with
   `--output-format stream-json` and assert on events and files. Every user-visible behaviour and
   every security guard gets one.
-- **VS Code tests** (`editors/vscode/src/test/rpc.test.ts`) drive `venus serve` over JSON-RPC and
+- **VS Code tests** (`editors/vscode/src/test/rpc.test.ts`) drive `ved serve` over JSON-RPC and
   load `media/chat.js` in a stub DOM (`window.onAgentEvent` is exposed for tests).
 - **Flaky-test rule:** reproduce under load before changing a test. The v0.7.1 fix came from
   looping one test 150 times with CPU hogs running; it was a real race, not a bad test.
-- `venus monitor` page changes: generate sample usage files, run `venus monitor --no-open` with
-  `VENUS_MONITOR_TOKEN` set, and screenshot `http://127.0.0.1:PORT/#token=…` in headless Chrome
+- `ved monitor` page changes: generate sample usage files, run `ved monitor --no-open` with
+  `VED_MONITOR_TOKEN` set, and screenshot `http://127.0.0.1:PORT/#token=…` in headless Chrome
   (light and dark).
 - UI changes: render the TUI in a pty (pyte) and screenshot it, and render the webview HTML in
   headless Chrome with a stubbed `acquireVsCodeApi`, before shipping.
 
 ## Architecture in one screen
 
-- `crates/venus-core` (lib `venus_core`): `runtime` builds everything from settings + managed
+- `crates/ved-core` (lib `ved_core`): `runtime` builds everything from settings + managed
   policy; `agent` runs the loop; `providers/` (`anthropic`, `openai`, `mock`, `sse`) translate
   `types.rs` to and from the wire format; `tools/`; `security/` (`permissions`, `paths`,
   `commands`, `sandbox`, `secrets`); `config` + `managed`; `session`, `checkpoint`, `compaction`;
   `team`, `worktree`; `hooks`, `extensions`, `mcp`, `lsp`, `checks`; `reasoning`; `audit` (audit log, usage log, OpenTelemetry).
-- `crates/venus-cli` (bin `venus`): `main`, `session` (slash commands), `tui/`, `term`, `serve`,
+- `crates/ved-cli` (bin `ved`): `main`, `session` (slash commands), `tui/`, `term`, `serve`,
   `daemon`, `cloud`, `eval`, `monitor` (+ `monitor_page/`, the embedded web page), `login`,
   `update`, `clipboard`, `tracker`.
 - Rules that hold everywhere: the core never prints (everything is an `AgentEvent`); every tool
   call goes through the permission engine; provider adapters contain no harness logic; project
-  settings that can run code apply only after `venus trust`; managed policy can only tighten.
-- Full write-up with diagrams: the "Venus Code — System Architecture" document (ask the owner
+  settings that can run code apply only after `ved trust`; managed policy can only tighten.
+- Full write-up with diagrams: the "Ved — System Architecture" document (ask the owner
   for an export) and `docs/`.
 
 ## Known gaps worth remembering

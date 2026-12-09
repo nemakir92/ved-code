@@ -1,0 +1,40 @@
+[package]
+name = "ved-core"
+version.workspace = true
+publish = false
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+tokio.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+regex.workspace = true
+globset.workspace = true
+ignore.workspace = true
+similar.workspace = true
+dirs.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+tokio-tungstenite.workspace = true
+futures.workspace = true
+base64.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["async-secret-service", "crypto-rust", "tokio"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lib]
+name = "ved_core"
+path = "src/lib.rs"

@@ -39,7 +39,7 @@
   ],
   "audit": {
     "enabled": true,
-    "dir": "/var/log/venus/{user}",
+    "dir": "/var/log/ved/{user}",
     "include_inputs": true
   },
   "telemetry": {

@@ -1,4 +1,4 @@
-// Plain-Node tests: the RPC client against a real `venus serve --stdio` (mock model), the new
+// Plain-Node tests: the RPC client against a real `ved serve --stdio` (mock model), the new
 // server methods, and the webview script (runs, escapes HTML).
 import * as assert from "assert";
 import * as fs from "fs";
@@ -6,12 +6,12 @@ import * as os from "os";
 import * as path from "path";
 import * as vm from "vm";
 import { execFileSync } from "child_process";
-import { VenusRpc, Notification } from "../rpc";
+import { VedRpc, Notification } from "../rpc";
 import { chatHtml } from "../webview";
 
-const BIN = process.env.VENUS_BIN || path.resolve(__dirname, "../../../../target/debug/venus");
+const BIN = process.env.VED_BIN || path.resolve(__dirname, "../../../../target/debug/ved");
 
-function waitFor(rpc: VenusRpc, pred: (n: Notification) => boolean, ms = 20000): Promise<Notification> {
+function waitFor(rpc: VedRpc, pred: (n: Notification) => boolean, ms = 20000): Promise<Notification> {
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => reject(new Error("timeout")), ms);
     const h = (n: Notification) => { if (pred(n)) { clearTimeout(t); rpc.off("notification", h); resolve(n); } };
@@ -20,7 +20,7 @@ function waitFor(rpc: VenusRpc, pred: (n: Notification) => boolean, ms = 20000):
 }
 
 async function rpcTest(): Promise<void> {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "venus-vsc-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ved-vsc-"));
   const home = path.join(tmp, "home"), repo = path.join(tmp, "repo");
   fs.mkdirSync(home); fs.mkdirSync(repo);
   execFileSync("git", ["init", "-q"], { cwd: repo });
@@ -31,9 +31,9 @@ async function rpcTest(): Promise<void> {
     [{ tool: "Edit", input: { file_path: "a.py", old_string: "x = 1", new_string: "x = 2" } }],
     [{ thinking: "x should become 2" }, { text: "**done**" }],
   ]));
-  const env = { ...process.env, VENUS_HOME: home, VENUS_MOCK_SCRIPT: script, VENUS_NO_KEYCHAIN: "1" };
+  const env = { ...process.env, VED_HOME: home, VED_MOCK_SCRIPT: script, VED_NO_KEYCHAIN: "1" };
   delete (env as any).ANTHROPIC_API_KEY;
-  const rpc = new VenusRpc(BIN, repo, env);
+  const rpc = new VedRpc(BIN, repo, env);
   rpc.start();
   const info = await rpc.call("initialize", {});
   assert.strictEqual(info.protocolVersion, 1);

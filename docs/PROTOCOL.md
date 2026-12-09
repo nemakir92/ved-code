@@ -1,12 +1,12 @@
-# `venus serve` protocol (version 1)
+# `ved serve` protocol (version 1)
 
-`venus serve` is the app server that editor extensions, desktop and web front-ends use. It speaks
+`ved serve` is the app server that editor extensions, desktop and web front-ends use. It speaks
 JSON-RPC 2.0.
 
 | Transport | How |
 |---|---|
-| stdio | `venus serve --stdio`: one JSON message per line on stdin / stdout. Logs go to stderr. Used by the VS Code extension. |
-| WebSocket | `venus serve [--port N]` listens on `127.0.0.1` only. The URL and a random token are written to `~/.venus/serve.json` (mode 0600). Connect with `ws://127.0.0.1:PORT/?token=TOKEN`, or send the subprotocol `venus.TOKEN`. Requests with an `Origin` header are refused unless that origin was allowed with `--allow-origin` (this stops web pages from driving your agent). |
+| stdio | `ved serve --stdio`: one JSON message per line on stdin / stdout. Logs go to stderr. Used by the VS Code extension. |
+| WebSocket | `ved serve [--port N]` listens on `127.0.0.1` only. The URL and a random token are written to `~/.ved/serve.json` (mode 0600). Connect with `ws://127.0.0.1:PORT/?token=TOKEN`, or send the subprotocol `ved.TOKEN`. Requests with an `Origin` header are refused unless that origin was allowed with `--allow-origin` (this stops web pages from driving your agent). |
 
 The server never prompts on a terminal. Anything that needs a person (tool approvals, plan
 review, confirmations) is sent to the client as a notification with a `requestId`, and the client
@@ -31,7 +31,7 @@ answers with the matching `…/respond` request.
 | `confirm/respond` | `{requestId, yes}` | `{ok}` |
 | `shutdown` | | Closes every session and ends the connection. |
 
-`projectSettingsUntrusted: true` means the project's `.venus/settings.json` (hooks, MCP servers,
+`projectSettingsUntrusted: true` means the project's `.ved/settings.json` (hooks, MCP servers,
 allow rules, checks) is being ignored. Show the user, and re-create the session with
 `trustProject: true` if they agree.
 

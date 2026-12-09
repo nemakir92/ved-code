@@ -1,13 +1,13 @@
 {
-  "name": "venus-code",
-  "displayName": "Venus Code",
+  "name": "ved-code",
+  "displayName": "Ved",
   "description": "Agentic coding in your editor: streaming chat, side-by-side diff review, plan mode, @-mentions, agent teams \u2014 with any model and an OS sandbox.",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "publisher": "nemakir92",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nemakir92/venus-code"
+    "url": "https://github.com/nemakir92/ved-code"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -26,159 +26,159 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "venus",
-          "title": "Venus Code",
-          "icon": "media/venus.svg"
+          "id": "ved",
+          "title": "Ved",
+          "icon": "media/ved.svg"
         }
       ]
     },
     "views": {
-      "venus": [
+      "ved": [
         {
           "type": "webview",
-          "id": "venus.chat",
+          "id": "ved.chat",
           "name": "Chat"
         }
       ]
     },
     "commands": [
       {
-        "command": "venus.openChat",
-        "title": "Venus: Open Chat"
+        "command": "ved.openChat",
+        "title": "Ved: Open Chat"
       },
       {
-        "command": "venus.openTab",
-        "title": "Venus: Open in New Tab",
+        "command": "ved.openTab",
+        "title": "Ved: Open in New Tab",
         "icon": "$(link-external)"
       },
       {
-        "command": "venus.newSession",
-        "title": "Venus: New Chat",
+        "command": "ved.newSession",
+        "title": "Ved: New Chat",
         "icon": "$(add)"
       },
       {
-        "command": "venus.history",
-        "title": "Venus: Resume Conversation\u2026",
+        "command": "ved.history",
+        "title": "Ved: Resume Conversation\u2026",
         "icon": "$(history)"
       },
       {
-        "command": "venus.askSelection",
-        "title": "Venus: Ask About Selection"
+        "command": "ved.askSelection",
+        "title": "Ved: Ask About Selection"
       },
       {
-        "command": "venus.interrupt",
-        "title": "Venus: Interrupt"
+        "command": "ved.interrupt",
+        "title": "Ved: Interrupt"
       },
       {
-        "command": "venus.setMode",
-        "title": "Venus: Set Permission Mode"
+        "command": "ved.setMode",
+        "title": "Ved: Set Permission Mode"
       },
       {
-        "command": "venus.setEffort",
-        "title": "Venus: Set Reasoning Effort"
+        "command": "ved.setEffort",
+        "title": "Ved: Set Reasoning Effort"
       },
       {
-        "command": "venus.acceptProposal",
-        "title": "Accept Venus's change",
+        "command": "ved.acceptProposal",
+        "title": "Accept Ved's change",
         "icon": "$(check)"
       },
       {
-        "command": "venus.rejectProposal",
-        "title": "Reject Venus's change",
+        "command": "ved.rejectProposal",
+        "title": "Reject Ved's change",
         "icon": "$(close)"
       },
       {
-        "command": "venus.showLog",
-        "title": "Venus: Show Server Log"
+        "command": "ved.showLog",
+        "title": "Ved: Show Server Log"
       }
     ],
     "keybindings": [
       {
-        "command": "venus.openChat",
+        "command": "ved.openChat",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v"
       },
       {
-        "command": "venus.askSelection",
+        "command": "ved.askSelection",
         "key": "ctrl+alt+a",
         "mac": "cmd+alt+a",
         "when": "editorHasSelection"
       },
       {
-        "command": "venus.acceptProposal",
+        "command": "ved.acceptProposal",
         "key": "ctrl+alt+enter",
         "mac": "cmd+alt+enter",
-        "when": "venus.reviewing"
+        "when": "ved.reviewing"
       },
       {
-        "command": "venus.rejectProposal",
+        "command": "ved.rejectProposal",
         "key": "ctrl+alt+backspace",
         "mac": "cmd+alt+backspace",
-        "when": "venus.reviewing"
+        "when": "ved.reviewing"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "venus.newSession",
-          "when": "view == venus.chat",
+          "command": "ved.newSession",
+          "when": "view == ved.chat",
           "group": "navigation@1"
         },
         {
-          "command": "venus.history",
-          "when": "view == venus.chat",
+          "command": "ved.history",
+          "when": "view == ved.chat",
           "group": "navigation@2"
         },
         {
-          "command": "venus.openTab",
-          "when": "view == venus.chat",
+          "command": "ved.openTab",
+          "when": "view == ved.chat",
           "group": "navigation@3"
         }
       ],
       "editor/title": [
         {
-          "command": "venus.acceptProposal",
-          "when": "resourceScheme == venus-proposed",
+          "command": "ved.acceptProposal",
+          "when": "resourceScheme == ved-proposed",
           "group": "navigation@1"
         },
         {
-          "command": "venus.rejectProposal",
-          "when": "resourceScheme == venus-proposed",
+          "command": "ved.rejectProposal",
+          "when": "resourceScheme == ved-proposed",
           "group": "navigation@2"
         }
       ],
       "editor/context": [
         {
-          "command": "venus.askSelection",
+          "command": "ved.askSelection",
           "when": "editorHasSelection",
           "group": "navigation@90"
         }
       ],
       "commandPalette": [
         {
-          "command": "venus.acceptProposal",
-          "when": "venus.reviewing"
+          "command": "ved.acceptProposal",
+          "when": "ved.reviewing"
         },
         {
-          "command": "venus.rejectProposal",
-          "when": "venus.reviewing"
+          "command": "ved.rejectProposal",
+          "when": "ved.reviewing"
         }
       ]
     },
     "configuration": {
-      "title": "Venus Code",
+      "title": "Ved",
       "properties": {
-        "venus.path": {
+        "ved.path": {
           "type": "string",
-          "default": "venus",
-          "description": "Path to the venus binary."
+          "default": "ved",
+          "description": "Path to the ved binary."
         },
-        "venus.model": {
+        "ved.model": {
           "type": "string",
           "default": "",
           "description": "Model as provider/model (empty = your settings.json default)."
         },
-        "venus.permissionMode": {
+        "ved.permissionMode": {
           "type": "string",
           "enum": [
             "default",
@@ -193,7 +193,7 @@
             "Read-only: investigate and propose a plan"
           ]
         },
-        "venus.showDiffsInEditor": {
+        "ved.showDiffsInEditor": {
           "type": "boolean",
           "default": true,
           "description": "Open proposed edits as side-by-side diffs in the editor, with Accept / Reject buttons in the title bar."
