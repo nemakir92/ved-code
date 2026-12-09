@@ -214,7 +214,7 @@ pub struct Settings {
     pub reasoning: crate::reasoning::ReasoningSettings,
     /// Local audit trail of permission decisions and tool calls.
     pub audit: crate::managed::AuditSettings,
-    /// Local usage log read by `ved monitor`.
+    /// Local usage log read by `ved ops`.
     pub usage_log: crate::managed::UsageLogSettings,
     /// OpenTelemetry (OTLP/HTTP) export of the same records plus usage metrics.
     pub telemetry: crate::managed::TelemetrySettings,

@@ -184,7 +184,7 @@ class E2E(unittest.TestCase):
         self.assertTrue(any("branch `ved/" in o for o in outs))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "DOCS.md")), "worktree edits must not touch main checkout")
 
-    # ---- monitoring ---------------------------------------------------------------------
+    # ---- Ved Ops ------------------------------------------------------------------------
     def usage_lines(self):
         d = os.path.join(self.home, "usage")
         out = []
@@ -219,7 +219,7 @@ class E2E(unittest.TestCase):
             mode = os.stat(os.path.join(d, os.listdir(d)[0])).st_mode & 0o777
             self.assertEqual(mode, 0o600)
         env = {**os.environ, "VED_HOME": self.home}
-        p = subprocess.run([BIN, "monitor", "--summary", "--days", "1"], cwd=self.repo, env=env,
+        p = subprocess.run([BIN, "ops", "--summary", "--days", "1"], cwd=self.repo, env=env,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         s = json.loads(p.stdout)
@@ -235,11 +235,11 @@ class E2E(unittest.TestCase):
         self.run_ved([[{"text": "ok"}]])
         self.assertEqual(self.usage_lines(), [])
 
-    def test_monitor_page_needs_token_and_loopback_host(self):
+    def test_ops_page_needs_token_and_loopback_host(self):
         import urllib.request, urllib.error, re as _re, time
         self.run_ved([[{"text": "ok"}]])
-        env = {**os.environ, "VED_HOME": self.home, "VED_MONITOR_TOKEN": "t0ken-for-tests-0123456789"}
-        proc = subprocess.Popen([BIN, "monitor", "--port", "0", "--no-open"], cwd=self.repo, env=env,
+        env = {**os.environ, "VED_HOME": self.home, "VED_OPS_TOKEN": "t0ken-for-tests-0123456789"}
+        proc = subprocess.Popen([BIN, "ops", "--port", "0", "--no-open"], cwd=self.repo, env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             line = proc.stdout.readline()
@@ -277,7 +277,7 @@ class E2E(unittest.TestCase):
             proc.stdout.close()
             proc.stderr.close()
 
-    def test_monitor_reads_a_team_folder(self):
+    def test_ops_reads_a_team_folder(self):
         team = os.path.join(self.tmp, "team")
         for user, n in (("ana", 2), ("ben", 1)):
             os.makedirs(os.path.join(team, user))
@@ -292,7 +292,7 @@ class E2E(unittest.TestCase):
                         f.write(json.dumps({"ts": now, "session": f"{user}-{i}", "user": user, "project": "p", **ev,
                                             "subject": "should be ignored", "prev": "x"}) + "\n")
         env = {**os.environ, "VED_HOME": self.home}
-        p = subprocess.run([BIN, "monitor", "--summary", "--dir", team], cwd=self.repo, env=env,
+        p = subprocess.run([BIN, "ops", "--summary", "--dir", team], cwd=self.repo, env=env,
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(p.returncode, 0, p.stderr)
         s = json.loads(p.stdout)
@@ -301,11 +301,13 @@ class E2E(unittest.TestCase):
         self.assertAlmostEqual(s["totals"]["cost_usd"], 1.5)
         self.assertEqual([u["user"] for u in s["users"]], ["ana", "ben"])
 
-    def test_policy_can_disable_monitor(self):
-        env = {**os.environ, "VED_HOME": self.home, **self.policy({"disable": ["monitor"]})}
-        p = subprocess.run([BIN, "monitor", "--summary"], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("disabled", p.stderr)
+    def test_policy_can_disable_ops(self):
+        # "monitor" is the pre-0.10.1 name; policies that use it must still switch the page off.
+        for name in ("ops", "monitor"):
+            env = {**os.environ, "VED_HOME": self.home, **self.policy({"disable": [name]})}
+            p = subprocess.run([BIN, "ops", "--summary"], cwd=self.repo, env=env, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(p.returncode, 0, name)
+            self.assertIn("`ved ops` is disabled", p.stderr)
 
     # ---- reasoning --------------------------------------------------------------------
     def records(self, path):

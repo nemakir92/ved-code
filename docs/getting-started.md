@@ -37,7 +37,7 @@ first steps:
 | VS Code | install the `.vsix` from the release, then open the Ved panel |
 | Background jobs | `ved daemon add ci-watch --every 30m --prompt "…"` |
 | Containers | `ved cloud run "upgrade the logging library" --pr` |
-| See usage and spend | `ved monitor` (a local web page) |
+| See usage and spend | `ved ops` (a local web page) |
 | Measure quality | `ved eval smoke -m anthropic/claude-sonnet-5-5` |
 
 ## Updating

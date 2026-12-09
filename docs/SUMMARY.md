@@ -7,7 +7,7 @@
 - [Getting started](getting-started.md)
 - [Configuration reference](configuration.md)
 - [Reasoning and thinking](reasoning.md)
-- [Monitoring](monitoring.md)
+- [Ved Ops](ops.md)
 
 # Teams and organisations
 

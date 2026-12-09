@@ -1,12 +1,12 @@
-# Monitoring
+# Ved Ops
 
-`ved monitor` opens a web page that shows what Ved has been doing: spend, sessions, model
+`ved ops` opens a web page that shows what Ved has been doing: spend, sessions, model
 speed and failures, tool calls and their errors, what the safety layers stopped, and how long
 approvals waited. It reads local files, needs no server or account, and changes nothing.
 
 ```bash
-ved monitor            # opens http://127.0.0.1:8787/#token=… in your browser
-ved monitor --summary  # the same numbers as JSON, for scripts (add --days 30)
+ved ops            # opens http://127.0.0.1:8787/#token=… in your browser
+ved ops --summary  # the same numbers as JSON, for scripts (add --days 30)
 ```
 
 ## What the page shows
@@ -56,7 +56,7 @@ Point the page at a folder that holds several people's logs. Subfolders are sear
 three levels), so a layout such as `/var/log/ved/<user>/` works as is:
 
 ```bash
-ved monitor --dir /var/log/ved --title "Platform team"
+ved ops --dir /var/log/ved --title "Platform team"
 ```
 
 The folder can hold usage logs or the [audit log](admin.md#audit-log) (the page reads the
@@ -67,7 +67,7 @@ counted twice). A managed policy that sets `audit.dir` to a shared location, for
 To share the page with others, run it on a machine that can read the folder:
 
 ```bash
-VED_MONITOR_TOKEN=$(openssl rand -hex 24) ved monitor --host 0.0.0.0 --port 8787 --no-open --dir /var/log/ved
+VED_OPS_TOKEN=$(openssl rand -hex 24) ved ops --host 0.0.0.0 --port 8787 --no-open --dir /var/log/ved
 ```
 
 Give people the printed link. For anything beyond a trusted network, put it behind your
@@ -82,11 +82,11 @@ logs and metrics.
 - The page listens on `127.0.0.1` unless you pass `--host`.
 - Every data request needs the token from the printed link. The token travels in the link's
   `#` part (which browsers never send to servers) and then in a request header; the page
-  removes it from the address bar. `VED_MONITOR_TOKEN` sets a fixed token (16 characters or
+  removes it from the address bar. `VED_OPS_TOKEN` sets a fixed token (16 characters or
   more); otherwise a new random one is made each time.
 - On `127.0.0.1` the server only answers requests addressed to `127.0.0.1` or `localhost`,
   so other websites cannot reach it through DNS tricks.
 - The page loads nothing from the internet, runs under a strict Content-Security-Policy,
   cannot be framed, and inserts every value as text.
 - It is read-only: only `GET` requests are answered, and nothing on disk is changed.
-- An organisation policy can turn the command off with `"disable": ["monitor"]`.
+- An organisation policy can turn the command off with `"disable": ["ops"]` (the older name `"monitor"` also works).

@@ -7,7 +7,7 @@ https://nemakir92.github.io/ved-code/).
 
 ## Where things stand
 
-- **Current release: v0.10.0** (tag `v0.10.0` on `main`). Ved was called **Venus Code** up to
+- **Current release: v0.10.1** (tag `v0.10.1` on `main`). Ved was called **Venus Code** up to
   v0.9.0; v0.10.0 renamed everything (clean break, no settings migration). Everything listed in `CHANGELOG.md` is shipped.
 - Repository: https://github.com/nemakir92/ved-code (public). Owner: `nemakir92`.
 - CI, Release and Docs workflows are green; GitHub Pages is on (source: GitHub Actions).
@@ -29,7 +29,8 @@ https://nemakir92.github.io/ved-code/).
 | 0.7.1 | Fix: agent-team stop race (teammates could miss a stop request and hang 10 s) |
 | 0.8.0 | Reasoning controls: effort/thinking settings, `/effort`, `/think`, ultrathink, thinking display, Claude thinking round-trip |
 | 0.10.0 | Renamed from Venus Code to Ved (command `ved`, repo `nemakir92/ved-code`) |
-| 0.9.0 | Monitoring: `ved monitor` web page, privacy-safe usage log, team view, richer audit/OTel records |
+| 0.10.1 | Monitoring page renamed to Ved Ops (`ved ops`, `VED_OPS_TOKEN`) |
+| 0.9.0 | Monitoring (now Ved Ops): `ved ops` web page, privacy-safe usage log, team view, richer audit/OTel records |
 
 ### Deliberately deferred
 
@@ -114,8 +115,8 @@ cargo deny check                                               # advisories need
   load `media/chat.js` in a stub DOM (`window.onAgentEvent` is exposed for tests).
 - **Flaky-test rule:** reproduce under load before changing a test. The v0.7.1 fix came from
   looping one test 150 times with CPU hogs running; it was a real race, not a bad test.
-- `ved monitor` page changes: generate sample usage files, run `ved monitor --no-open` with
-  `VED_MONITOR_TOKEN` set, and screenshot `http://127.0.0.1:PORT/#token=…` in headless Chrome
+- `ved ops` page changes: generate sample usage files, run `ved ops --no-open` with
+  `VED_OPS_TOKEN` set, and screenshot `http://127.0.0.1:PORT/#token=…` in headless Chrome
   (light and dark).
 - UI changes: render the TUI in a pty (pyte) and screenshot it, and render the webview HTML in
   headless Chrome with a stubbed `acquireVsCodeApi`, before shipping.
@@ -128,7 +129,7 @@ cargo deny check                                               # advisories need
   `commands`, `sandbox`, `secrets`); `config` + `managed`; `session`, `checkpoint`, `compaction`;
   `team`, `worktree`; `hooks`, `extensions`, `mcp`, `lsp`, `checks`; `reasoning`; `audit` (audit log, usage log, OpenTelemetry).
 - `crates/ved-cli` (bin `ved`): `main`, `session` (slash commands), `tui/`, `term`, `serve`,
-  `daemon`, `cloud`, `eval`, `monitor` (+ `monitor_page/`, the embedded web page), `login`,
+  `daemon`, `cloud`, `eval`, `ops` (+ `ops_page/`, the embedded web page), `login`,
   `update`, `clipboard`, `tracker`.
 - Rules that hold everywhere: the core never prints (everything is an `AgentEvent`); every tool
   call goes through the permission engine; provider adapters contain no harness logic; project

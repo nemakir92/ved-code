@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.10.1
+**The monitoring page is now Ved Ops.**
+- The command is `ved ops` (was `ved monitor`); the page title is "Ved Ops".
+- The fixed-token variable is `VED_OPS_TOKEN` (was `VED_MONITOR_TOKEN`). Saved page tokens are
+  forgotten, so open the new link that `ved ops` prints.
+- Organisation policy: switch it off with `"disable": ["ops"]`. Existing policies that say
+  `"monitor"` keep working.
+- Docs: `docs/monitoring.md` is now `docs/ops.md`.
+
 ## 0.10.0
 **Renamed: Venus Code is now Ved.**
 - The command is `ved`; the settings folder is `~/.ved`; project files are `.ved/` and `VED.md`;

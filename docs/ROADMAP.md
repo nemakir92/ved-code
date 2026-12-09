@@ -64,11 +64,11 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * Claude thinking blocks (with signatures, and redacted blocks) are kept and sent back, so reasoning carries across tool calls; earlier versions dropped them.
 * Reasoning text from OpenAI-compatible servers (`reasoning_content` / `reasoning`), optional pass-back with `send_reasoning`, and reasoning-token counts in `/cost`, usage events and the audit log.
 
-## v0.9: monitoring ✅
-* `ved monitor`: a local, read-only web page with spend, sessions, model speed and failures, tool calls and errors, safety decisions and approval waits; filters by time range, person, project, surface and model; hourly or daily charts with table views; light and dark themes.
+## v0.9: monitoring (Ved Ops) ✅
+* `ved ops`: a local, read-only web page with spend, sessions, model speed and failures, tool calls and errors, safety decisions and approval waits; filters by time range, person, project, surface and model; hourly or daily charts with table views; light and dark themes.
 * Usage log on by default (`~/.ved/usage`, 0600, six months): numbers and names only, never prompts, commands, paths or output. `usage_log` settings; `ved doctor` shows where it is.
-* Team view from a folder of audit or usage logs (`--dir`), shareable with a fixed token (`VED_MONITOR_TOKEN`) and `--host`.
-* Security: loopback by default, bearer token kept out of URLs sent to the server, Host check, strict CSP, GET only; `disable: ["monitor"]` in managed policy.
+* Team view from a folder of audit or usage logs (`--dir`), shareable with a fixed token (`VED_OPS_TOKEN`) and `--host`.
+* Security: loopback by default, bearer token kept out of URLs sent to the server, Host check, strict CSP, GET only; `disable: ["ops"]` in managed policy.
 * Richer records for audit and OpenTelemetry too: model-call latency and cost, failed model calls by cause (`model_error`, `ved.model.errors`), approval wait time, surface and project.
 
 ## Phase 2: richer local agent

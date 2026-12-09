@@ -151,7 +151,7 @@ Every tool call passes through these layers. Details are in [docs/SECURITY.md](d
 | **MCP** | stdio and Streamable HTTP servers, exposed as `mcp__server__tool`, with `${ENV}` expansion for secrets |
 | **Browser** | The `Browser` tool drives headless Chrome, Chromium or Edge to check web UIs, for example your dev server on `localhost`. It opens pages and reads them as text with numbered elements, clicks, types, scrolls, takes **screenshots the model can see**, and reads console errors and failed requests. Each run uses a throwaway profile without your logins, and requests to cloud-metadata and private addresses are blocked. `ved browser install` downloads Chromium if you have none |
 | **Multimodal** | `--image shot.png`, `@screenshot.png` in prompts, **Ctrl+V / Alt+V pastes the clipboard image** in the terminal (Wayland, X11, macOS and the Windows clipboard from WSL) and in VS Code, `/image [message]`, and the agent can `Read` images |
-| **Monitoring** | `ved monitor` opens a local web page with spend, sessions, model speed and failures, tool errors, safety decisions and approval waits, filtered by time, person, project and model. It reads a privacy-safe usage log (numbers and names only, never content). Point it at a folder of users' logs for a team view. See [docs/monitoring.md](docs/monitoring.md) |
+| **Ved Ops** | `ved ops` opens a local web page with spend, sessions, model speed and failures, tool errors, safety decisions and approval waits, filtered by time, person, project and model. It reads a privacy-safe usage log (numbers and names only, never content). Point it at a folder of users' logs for a team view. See [docs/ops.md](docs/ops.md) |
 | **Headless / CI** | `-p`, `--output-format text|json|stream-json`, `--allowed-tools`, exit codes, `ved loop` for monitoring |
 | **SDKs** | Rust (`ved-core` crate) and Python (`python/ved_sdk`) |
 
@@ -311,7 +311,7 @@ Administrators can deploy a **managed policy** (`/etc/ved/managed-settings.json`
 * **Audit log**: hash-chained JSON Lines recording every tool decision, tool result and model call. `ved audit verify` detects edits and deletions, and `ved audit tail` shows recent records.
 * **OpenTelemetry**: the same events as OTLP logs, plus token, cost and tool metrics, sent to any collector.
 * `ved policy` shows what is in force.
-* **Team dashboard**: `ved monitor --dir /var/log/ved` shows spend, activity, errors and safety decisions per person and project.
+* **Team dashboard**: `ved ops --dir /var/log/ved` shows spend, activity, errors and safety decisions per person and project.
 
 Full guide: [docs/admin.md](docs/admin.md). The documentation is also published as a website from `docs/` (mdBook).
 

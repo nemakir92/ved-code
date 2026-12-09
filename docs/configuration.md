@@ -24,12 +24,12 @@ Settings are JSON, merged in this order (later wins, except where noted):
 | `reasoning` | `effort`, `thinking`, `show` and more; see [Reasoning and thinking](reasoning.md) |
 | `pricing` | USD per million tokens per model, for the cost display |
 | `context_window`, `compact_threshold`, `max_turns`, `max_output_tokens` | context and loop limits |
-| `usage_log` | `{enabled, dir, retention_months}`: the local usage log behind `ved monitor` (your settings only; see [Monitoring](monitoring.md)) |
+| `usage_log` | `{enabled, dir, retention_months}`: the local usage log behind `ved ops` (your settings only; see [Ved Ops](ops.md)) |
 | `audit` | `{enabled, dir, include_inputs}`: local hash-chained audit log (your settings or policy only) |
 | `telemetry` | `{otlp_endpoint, headers, resource, include_inputs}`: OpenTelemetry export (your settings or policy only) |
 | `update_check` | daily new-version notice (your settings only) |
 | `env.passthrough` | secret-looking environment variables that shell commands may still see |
 
 Environment variables: `VED_HOME`, `VED_MODEL`, `VED_CA_BUNDLE`, `VED_NO_KEYCHAIN`,
-`VED_NO_UPDATE_CHECK`, `VED_CLASSIC`, `VED_BROWSER`, `VED_MANAGED_SETTINGS` (testing only), `VED_MONITOR_TOKEN`,
+`VED_NO_UPDATE_CHECK`, `VED_CLASSIC`, `VED_BROWSER`, `VED_MANAGED_SETTINGS` (testing only), `VED_OPS_TOKEN`,
 and provider keys such as `ANTHROPIC_API_KEY`.

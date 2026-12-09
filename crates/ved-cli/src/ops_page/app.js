@@ -1,17 +1,17 @@
-// Ved monitor page. Every value from the server is inserted as text (never as HTML).
+// Ved Ops page. Every value from the server is inserted as text (never as HTML).
 (function () {
   "use strict";
 
   // ── token: from the link's #token=…, kept for this tab only, then removed from the address bar
   const m = location.hash.match(/token=([A-Za-z0-9_-]+)/);
   if (m) {
-    try { sessionStorage.setItem("ved-monitor-token", m[1]); } catch (e) { /* storage blocked */ }
+    try { sessionStorage.setItem("ved-ops-token", m[1]); } catch (e) { /* storage blocked */ }
     window.__vedToken = m[1];
     history.replaceState(null, "", location.pathname);
   }
   function token() {
     if (window.__vedToken) return window.__vedToken;
-    try { return sessionStorage.getItem("ved-monitor-token") || ""; } catch (e) { return ""; }
+    try { return sessionStorage.getItem("ved-ops-token") || ""; } catch (e) { return ""; }
   }
 
   // ── tiny DOM helpers
@@ -98,14 +98,14 @@
     main.classList.add("loading");
     try {
       const r = await fetch("/api/summary?" + query(), { headers: { Authorization: "Bearer " + token() }, cache: "no-store" });
-      if (r.status === 401) { notice("This page needs the link printed by ", h("code", {}, "ved monitor"), ". Open that link (it carries a one-time token) or restart the command."); return; }
+      if (r.status === 401) { notice("This page needs the link printed by ", h("code", {}, "ved ops"), ". Open that link (it carries a one-time token) or restart the command."); return; }
       if (!r.ok) throw new Error("HTTP " + r.status);
       const d = await r.json();
       state.data = d;
       render(d);
       $("updated").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     } catch (e) {
-      $("updated").textContent = "Could not reach ved monitor (" + e.message + ") — is it still running?";
+      $("updated").textContent = "Could not reach ved ops (" + e.message + ") — is it still running?";
     } finally {
       main.classList.remove("loading");
     }

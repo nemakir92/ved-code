@@ -6,7 +6,7 @@ mod cloud;
 mod daemon;
 mod eval;
 mod login;
-mod monitor;
+mod ops;
 mod repl;
 mod serve;
 mod session;
@@ -313,7 +313,7 @@ enum Cmd {
     /// Show the organisation policy (managed settings) in force, if any
     Policy,
     /// Open a local web page with usage, cost, speed, errors and safety decisions
-    Monitor {
+    Ops {
         /// Port to listen on (0 = any free port)
         #[arg(long, default_value_t = 8787)]
         port: u16,
@@ -335,7 +335,7 @@ enum Cmd {
         #[arg(long, default_value_t = 7.0)]
         days: f64,
         /// Page title (e.g. your team's name)
-        #[arg(long, default_value = "Ved monitor")]
+        #[arg(long, default_value = "Ved Ops")]
         title: String,
     },
     /// Scheduled background jobs with notifications
@@ -545,7 +545,7 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     }
     if s.usage_log.enabled {
         println!(
-            "usage log:      {} (see it with `ved monitor`)",
+            "usage log:      {} (see it with `ved ops`)",
             ved_core::audit::usage_dir(s).display()
         );
     } else {
@@ -810,7 +810,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
             }
             return Ok(0);
         }
-        Some(Cmd::Monitor {
+        Some(Cmd::Ops {
             port,
             host,
             dirs,
@@ -826,13 +826,13 @@ async fn real_main(cli: Cli) -> Result<i32> {
                 dirs.clone()
             };
             if *summary {
-                let q = monitor::Query {
+                let q = ops::Query {
                     days: *days,
                     ..Default::default()
                 };
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&monitor::summary_for(&dirs, &q))?
+                    serde_json::to_string_pretty(&ops::summary_for(&dirs, &q))?
                 );
                 return Ok(0);
             }
@@ -840,12 +840,12 @@ async fn real_main(cli: Cli) -> Result<i32> {
             {
                 eprintln!("note: the usage log is turned off (usage_log.enabled = false); the page shows only older records");
             }
-            monitor::serve(monitor::Options {
+            ops::serve(ops::Options {
                 host: *host,
                 port: *port,
                 dirs,
                 open: !*no_open && std::io::stdout().is_terminal(),
-                token: std::env::var("VED_MONITOR_TOKEN")
+                token: std::env::var("VED_OPS_TOKEN")
                     .ok()
                     .filter(|t| t.len() >= 16),
                 title: title.clone(),
@@ -1125,7 +1125,7 @@ fn policy_gate(cli: &Cli) -> Result<()> {
         Some(Cmd::Daemon { .. }) => Some("daemon"),
         Some(Cmd::Eval { .. }) => Some("eval"),
         Some(Cmd::Serve { .. }) => Some("serve"),
-        Some(Cmd::Monitor { .. }) => Some("monitor"),
+        Some(Cmd::Ops { .. }) => Some("ops"),
         _ => None,
     };
     if let Some(f) = feature {

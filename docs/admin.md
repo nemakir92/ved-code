@@ -50,7 +50,7 @@ Ved refuses to start rather than ignoring it. `ved policy` shows the policy in f
 | `require_sandbox`, `forbid_sandbox_network` | shell commands must run in the OS sandbox, without network |
 | `allowed_providers`, `allowed_models` | every model choice is checked (main, small, subagents, `/model`), with globs |
 | `providers`, `model` | force a gateway definition and a default model |
-| `disable` | any of `browser`, `web`, `mcp`, `hooks`, `cloud`, `daemon`, `eval`, `serve`, `monitor` |
+| `disable` | any of `browser`, `web`, `mcp`, `hooks`, `cloud`, `daemon`, `eval`, `serve`, `ops` |
 | `mcp_allowlist` | only these MCP servers may start |
 | `audit`, `telemetry` | switched on for everyone (see below) |
 | `disable_update_check`, `disable_self_update`, `require_attestation` | how updates are handled |
@@ -73,9 +73,9 @@ records. For stronger guarantees, ship the files to central storage, or use tele
 
 ## Team dashboard
 
-`ved monitor --dir <folder>` turns a folder of people's audit or usage logs into a web page
+`ved ops --dir <folder>` turns a folder of people's audit or usage logs into a web page
 with spend, activity, errors and safety decisions per person and project. See
-[Monitoring](monitoring.md#for-a-team).
+[Ved Ops](ops.md#for-a-team).
 
 ## OpenTelemetry
 

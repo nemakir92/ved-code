@@ -9,7 +9,7 @@
 //! records, plus counters (tokens, cost, tool calls) as metrics every 30 seconds.
 //!
 //! The usage log (on by default, `usage_log` in settings) keeps a privacy-safe copy of each
-//! record for `ved monitor`: only the fields in [`USAGE_FIELDS`] — names, counts, timings,
+//! record for `ved ops`: only the fields in [`USAGE_FIELDS`] — names, counts, timings,
 //! decisions — never subjects, commands, paths, inputs or output.
 
 use serde_json::{json, Map, Value};

@@ -1,4 +1,4 @@
-//! `ved monitor`: a small read-only web page showing usage, cost, speed, errors and safety
+//! `ved ops`: a small read-only web page showing usage, cost, speed, errors and safety
 //! decisions, built from the local usage log (or, for a team, a folder of users' logs).
 //!
 //! Security: binds to 127.0.0.1 by default; every data request needs the random token from
@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const INDEX_HTML: &str = include_str!("monitor_page/index.html");
-const APP_JS: &str = include_str!("monitor_page/app.js");
-const APP_CSS: &str = include_str!("monitor_page/app.css");
+const INDEX_HTML: &str = include_str!("ops_page/index.html");
+const APP_JS: &str = include_str!("ops_page/app.js");
+const APP_CSS: &str = include_str!("ops_page/app.css");
 
 /// Sessions with no `session_end` and activity this recent count as running now.
 const ACTIVE_WINDOW_MIN: i64 = 15;
@@ -664,7 +664,7 @@ pub async fn serve(o: Options) -> Result<()> {
         o.host.to_string()
     };
     let url = format!("http://{shown_host}:{}/#token={token}", addr.port());
-    println!("Ved monitor: {url}");
+    println!("Ved Ops: {url}");
     println!(
         "Reading {}. Press Ctrl+C to stop.",
         o.dirs
@@ -894,7 +894,7 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Read the logs in `dirs` and summarise them (also used by `ved monitor --summary`).
+/// Read the logs in `dirs` and summarise them (also used by `ved ops --summary`).
 pub fn summary_for(dirs: &[PathBuf], q: &Query) -> Value {
     let now = Utc::now();
     let from = now - Duration::seconds((q.days * 86400.0) as i64);

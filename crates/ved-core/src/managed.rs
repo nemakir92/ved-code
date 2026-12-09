@@ -56,7 +56,7 @@ fn six() -> u32 {
     6
 }
 
-/// The local usage log behind `ved monitor`: numbers and names only (model, tokens, cost,
+/// The local usage log behind `ved ops`: numbers and names only (model, tokens, cost,
 /// timings, tool, decision, error), never commands, paths, prompts or output.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UsageLogSettings {
@@ -122,7 +122,7 @@ pub struct ManagedPolicy {
     #[serde(default)]
     pub model: Option<String>,
     /// Features to switch off: "browser", "web" (WebFetch), "mcp", "cloud", "daemon", "hooks",
-    /// "eval", "serve", "monitor".
+    /// "eval", "serve", "ops" ("monitor" is still accepted for "ops").
     #[serde(default)]
     pub disable: Vec<String>,
     /// When MCP is enabled: only these server names may start (empty = any).
@@ -181,7 +181,10 @@ pub fn load() -> Result<Option<ManagedPolicy>> {
 
 impl ManagedPolicy {
     pub fn disabled(&self, feature: &str) -> bool {
-        self.disable.iter().any(|d| d == feature)
+        // "monitor" was the name of `ved ops` before 0.10.1; policies written then keep working.
+        self.disable
+            .iter()
+            .any(|d| d == feature || (feature == "ops" && d == "monitor"))
     }
 
     /// Is this provider/model allowed? Err explains why not.

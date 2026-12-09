@@ -3765,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "ved-code"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "ansi-to-tui",
  "anyhow",
@@ -3799,7 +3799,7 @@ dependencies = [
 
 [[package]]
 name = "ved-core"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "async-trait",
