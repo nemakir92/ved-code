@@ -36,7 +36,9 @@ allow = [
 ]
 
 [bans]
-multiple-versions = "warn"
+# Several libraries need different versions of the same helper crate (windows-sys, syn, rand…).
+# That can't be fixed from here and only buried real failures in the CI log, so it isn't reported.
+multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 
