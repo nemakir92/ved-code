@@ -265,6 +265,22 @@ class Cloud(unittest.TestCase):
         st, _ = self.boss.req("PUT", "/api/admin/settings", {"egress_allow": ["github.com", "bad host"]})
         self.assertEqual(st, 400)
 
+    def test_disable_and_relink_from_the_command_line(self):
+        self.next_identity(email="dee@acme.com", sub="sub-dee")
+        _, _, dee = self.sso()
+        self.assertEqual(dee.req("GET", "/api/me")[0], 200)
+        ved = lambda *a: subprocess.run([BIN, "server", "--data", self.data, *a], capture_output=True, text=True, timeout=30)
+        # A new sign-in provider gives a new identity: refused until the binding is reset.
+        self.next_identity(email="dee@acme.com", sub="sub-dee-new-provider")
+        self.assertEqual(self.sso()[0], 403)
+        self.assertEqual(ved("reset-sso", "dee@acme.com").returncode, 0)
+        st, _, dee2 = self.sso()
+        self.assertEqual((st, dee2.req("GET", "/api/me")[0]), (200, 200))
+        # Disabling signs out every browser at once.
+        self.assertEqual(ved("disable-user", "dee@acme.com").returncode, 0)
+        self.assertEqual(dee2.req("GET", "/api/me")[0], 401)
+        self.assertNotEqual(ved("disable-user", "nobody@acme.com").returncode, 0)
+
     def test_z_admin_can_stop_the_machine(self):
         st, _ = self.boss.req("POST", "/api/admin/stop-server")
         self.assertEqual(st, 200)

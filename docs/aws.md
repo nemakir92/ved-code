@@ -12,7 +12,7 @@ yourself (it also stops by itself when nobody is using it).
 | | |
 |---|---|
 | Address | A free `https://xxxx.cloudfront.net` address with a certificate (CloudFront) |
-| Sign-in | "Sign in with Google": your Google Workspace accounts only, through Amazon Cognito. Accounts are created on first sign-in; you (`admin_email`) are an admin |
+| Sign-in | Amazon Cognito accounts: you add people by email, they choose a password and set up an authenticator app. Only your company's email domain is let in; you (`admin_email`) are an admin. Switch to "Sign in with Google" any time (below) |
 | The server | One EC2 Graviton instance (default 32 vCPU / 128 GB) in Mumbai, reachable only through CloudFront; no SSH (AWS Session Manager instead) |
 | Workspaces | A 500 GB encrypted disk, a disk limit and a memory limit per person, daily snapshots kept 14 days |
 | Secrets | API keys encrypted with a master key held in AWS Secrets Manager, never on disk or in a sandbox |
@@ -39,31 +39,21 @@ admin page cap it.
    signed in with an administrator (`aws configure sso` or access keys), the
    [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
    [Terraform](https://developer.hashicorp.com/terraform/install) 1.6+ (or OpenTofu), and `jq`.
-3. **A Google OAuth client** (needs a Google Workspace admin):
-   1. Open [Google Cloud Console](https://console.cloud.google.com/) with your company account
-      and create a project, e.g. "Ved".
-   2. **APIs & Services → OAuth consent screen**: user type **Internal** (only your Workspace
-      can sign in), app name "Ved", your support email. Save.
-   3. **APIs & Services → Credentials → Create credentials → OAuth client ID**: type **Web
-      application**, name "Ved". Leave the URIs empty for now. Create, and copy the client ID
-      and client secret.
+3. An authenticator app on your phone (Google Authenticator, Microsoft Authenticator,
+   1Password…): everyone sets one up at their first sign-in.
 
 ## Deploy
 
 ```bash
 cd deploy/aws
-cp terraform.tfvars.example terraform.tfvars   # fill in your domain, email and the Google client
+cp terraform.tfvars.example terraform.tfvars   # fill in your company domain and your email
 terraform init
 terraform plan        # shows everything it will create; nothing is created yet
 terraform apply       # about 10 minutes (CloudFront takes the longest)
 ```
 
-Then finish the Google client: in Google Cloud Console, edit the OAuth client and add
-
-* **Authorized JavaScript origins:** `terraform output -raw google_javascript_origin`
-* **Authorized redirect URIs:** `terraform output -raw google_redirect_uri`
-
-An email from AWS asks you to confirm alarm notifications: confirm it. The server needs
+Two emails arrive: one from AWS asking you to confirm alarm notifications (confirm it), and one
+from Cognito with your temporary password. The server needs
 about 5 more minutes on its first start (installing packages and Ved). Then:
 
 ```bash
@@ -72,13 +62,44 @@ about 5 more minutes on its first start (installing packages and Ved). Then:
 ./ved-aws start-page  # your private start/stop page: bookmark it, don't share it
 ```
 
-Open the address and **Sign in with Google**. In **Admin**:
+Open the address and **Sign in with your company account**: your email and the temporary
+password, then choose a new password and scan the QR code with your authenticator app. In **Admin**:
 
 1. **API keys:** add your Anthropic (and/or OpenAI, OpenRouter) key.
 2. **Settings:** the default model, monthly budget per person, allowed models and modes, and the
    internet allowlist. The page says "Enforced" under *Internet access* when the firewall is on.
-3. Tell your team the address. Anyone with a company Google account can sign in; set who uses
-   the company's keys or their own under **People**.
+3. Add your team (next section), and set who uses the company's keys or their own under
+   **People**.
+
+## People
+
+```bash
+./ved-aws add-user priya@yourcompany.com     # Cognito emails a temporary password (7 days)
+./ved-aws users                              # who has an account, and their status
+./ved-aws reset-mfa priya@yourcompany.com    # lost phone: new authenticator at next sign-in
+./ved-aws remove-user priya@yourcompany.com  # locks them out at once, in Cognito and in Ved
+```
+
+Their Ved account is created at their first sign-in. Forgotten passwords: the sign-in page's
+"Forgot your password?" emails a code. Cognito sends up to 50 emails a day by itself; that's
+plenty for invitations (connect Amazon SES in Cognito for more).
+
+### Switching to "Sign in with Google" later
+
+People then use their Google Workspace accounts instead of separate passwords, and leavers
+removed in Google are locked out of Ved too.
+
+1. In [Google Cloud Console](https://console.cloud.google.com/) (a Workspace admin): create a
+   project; **APIs & Services → OAuth consent screen**: user type **Internal**; **Credentials →
+   Create credentials → OAuth client ID**: type **Web application**. Copy the ID and secret.
+2. In `terraform.tfvars`: `signin = "google"`, `google_client_id`, `google_client_secret`; then
+   `terraform apply` and `./ved-aws restart`.
+3. In the Google client add **Authorized JavaScript origins:**
+   `terraform output -raw google_javascript_origin` and **Authorized redirect URIs:**
+   `terraform output -raw google_redirect_uri`.
+
+4. `./ved-aws relink-accounts`: existing Ved accounts then carry over by email address at
+   each person's next sign-in.
 
 ## Every day
 
@@ -120,8 +141,9 @@ Settings in the admin page (keys, budgets, models, allowlist, policy) don't need
 
 * Nothing on the server is reachable except through CloudFront, which adds a secret header the
   server checks; a web firewall rate-limits each address and blocks known-bad ones.
-* Sign-in is your Google Workspace through Cognito; Ved also checks the email domain and binds
-  each account to its Google identity. A local `admin` account with a password exists only for
+* Sign-in is through Cognito: strong passwords and an authenticator app (or your Google
+  Workspace, if you switch). Ved also checks the email domain and binds each account to its
+  Cognito identity. A local `admin` account with a password exists only for
   emergencies: `./ved-aws admin-link` makes a one-time link to set its password.
 * Each person's sessions run in their own sandbox with their own folders, limits and an
   internet allowlist; API keys and Git tokens stay on the server.
@@ -134,7 +156,8 @@ Settings in the admin page (keys, budgets, models, allowlist, policy) don't need
 * `./ved-aws status` says the machine runs but Ved doesn't answer: `./ved-aws logs`, or
   `./ved-aws shell` then `journalctl -u ved-prepare -u ved-server -n 100` and
   `less /var/log/cloud-init-output.log` (first boot).
-* Sign-in fails right after deploying: check the two URIs in the Google OAuth client.
+* No temporary-password email: check spam, or `./ved-aws add-user` again (it says if the
+  account exists); with Google sign-in, check the two URIs in the Google OAuth client.
 * "Not enforced" under Internet access: `journalctl -u ved-server | grep ved-firewall`.
 * Remove everything: set `protect_instance = false`, `terraform apply`, then
   `terraform destroy` (the data disk leaves a final snapshot; the backup bucket is kept).

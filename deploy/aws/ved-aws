@@ -11,6 +11,11 @@
 #   ved-aws logs          follow the server log
 #   ved-aws shell         a root shell on the server (AWS Session Manager; no SSH needed)
 #   ved-aws admin-link    a one-time link to set the break-glass admin's password
+#   ved-aws add-user EMAIL       invite someone (Cognito emails them a temporary password)
+#   ved-aws remove-user EMAIL    lock someone out at once (Cognito and Ved)
+#   ved-aws reset-mfa EMAIL      lost phone: they set up a new authenticator at next sign-in
+#   ved-aws users                list the accounts
+#   ved-aws relink-accounts      after switching signin: accounts re-link by email
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TF=$(command -v terraform || command -v tofu || true)
@@ -20,6 +25,8 @@ ID=$(out instance_id)
 REGION=$(out region)
 URL=$(out ved_url)
 aws_() { aws --region "$REGION" "$@"; }
+pool() { out user_pool_id; }
+need_email() { [[ "${1:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "give an email address" >&2; exit 1; }; }
 state() { aws_ ec2 describe-instances --instance-ids "$ID" --query 'Reservations[0].Instances[0].State.Name' --output text; }
 run() { # run a command on the server as root, print its output
   local cid
@@ -61,5 +68,36 @@ case "${1:-status}" in
   logs) aws_ logs tail "$(out log_group)" --follow ;;
   shell) aws_ ssm start-session --target "$ID" ;;
   admin-link) run "runuser -u ved -- /usr/local/bin/ved server --data /var/lib/ved-server reset-password admin" ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  add-user)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-create-user --user-pool-id "$(pool)" --username "$2" \
+      --user-attributes Name=email,Value="$2" Name=email_verified,Value=true \
+      --desired-delivery-mediums EMAIL >/dev/null
+    echo "invited $2: Cognito emailed a temporary password (valid 7 days)"
+    ;;
+  remove-user)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-disable-user --user-pool-id "$(pool)" --username "$2"
+    aws_ cognito-idp admin-user-global-sign-out --user-pool-id "$(pool)" --username "$2"
+    echo "disabled $2 in Cognito"
+    if [ "$(state)" = running ]; then
+      run "runuser -u ved -- /usr/local/bin/ved server --data /var/lib/ved-server disable-user '$2'"
+    else
+      echo "the server is stopped: after starting it, run this again (or disable $2 in Admin → People)"
+    fi
+    ;;
+  reset-mfa)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-set-user-mfa-preference --user-pool-id "$(pool)" --username "$2" \
+      --software-token-mfa-settings Enabled=false,PreferredMfa=false
+    echo "$2 will set up a new authenticator app at the next sign-in"
+    ;;
+  relink-accounts)
+    run "runuser -u ved -- /usr/local/bin/ved server --data /var/lib/ved-server reset-sso --all"
+    ;;
+  users)
+    aws_ cognito-idp list-users --user-pool-id "$(pool)" \
+      --query 'Users[].[Attributes[?Name==`email`]|[0].Value, UserStatus, Enabled]' --output table
+    ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
 esac

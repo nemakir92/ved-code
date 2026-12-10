@@ -11,7 +11,7 @@ variable "region" {
 }
 
 variable "company_domain" {
-  description = "Your Google Workspace domain, e.g. yourcompany.com. Only accounts in it can sign in."
+  description = "Your company's email domain, e.g. yourcompany.com. Only addresses in it can sign in."
   type        = string
 }
 
@@ -20,15 +20,37 @@ variable "admin_email" {
   type        = string
 }
 
-variable "google_client_id" {
-  description = "OAuth client ID from Google Cloud (Web application, Internal). See docs/aws.md."
+variable "signin" {
+  description = "How people sign in: \"cognito\" (accounts you add with `ved-aws add-user`) or \"google\" (their Google Workspace accounts; needs google_client_id and google_client_secret)."
   type        = string
+  default     = "cognito"
+  validation {
+    condition     = contains(["cognito", "google"], var.signin)
+    error_message = "signin must be \"cognito\" or \"google\"."
+  }
+}
+
+variable "mfa" {
+  description = "Authenticator-app sign-in for Cognito accounts: \"ON\" (everyone), \"OPTIONAL\" or \"OFF\"."
+  type        = string
+  default     = "ON"
+  validation {
+    condition     = contains(["ON", "OPTIONAL", "OFF"], var.mfa)
+    error_message = "mfa must be ON, OPTIONAL or OFF."
+  }
+}
+
+variable "google_client_id" {
+  description = "With signin = \"google\": OAuth client ID from Google Cloud (Web application, Internal). See docs/aws.md."
+  type        = string
+  default     = ""
 }
 
 variable "google_client_secret" {
-  description = "OAuth client secret for google_client_id."
+  description = "With signin = \"google\": the OAuth client's secret."
   type        = string
   sensitive   = true
+  default     = ""
 }
 
 variable "require_hd" {
@@ -40,7 +62,7 @@ variable "require_hd" {
 variable "ved_version" {
   description = "Ved version to run (its release tag is ved_release_tag_prefix + this, e.g. cloud-v0.12.0)."
   type        = string
-  default     = "0.12.0"
+  default     = "0.12.1"
 }
 
 variable "ved_release_tag_prefix" {

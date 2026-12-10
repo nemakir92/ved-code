@@ -7,7 +7,7 @@ https://nemakir92.github.io/ved-code/).
 
 ## Where things stand
 
-- **Current release: v0.11.0** on `main` (tag `v0.11.0`). The AWS/cloud work is on the **`cloud` branch**, released as `cloud-v0.12.0` (pre-release); `main` is untouched by it. Ved was called **Venus Code** up to
+- **Current release: v0.11.0** on `main` (tag `v0.11.0`). The AWS/cloud work is on the **`cloud` branch**, released as `cloud-v0.12.1` (pre-release); `main` is untouched by it. Ved was called **Venus Code** up to
   v0.9.0; v0.10.0 renamed everything (clean break, no settings migration). Everything listed in `CHANGELOG.md` is shipped.
 - Repository: https://github.com/nemakir92/ved-code (public). Owner: `nemakir92`.
 - CI, Release and Docs workflows are green; GitHub Pages is on (source: GitHub Actions).

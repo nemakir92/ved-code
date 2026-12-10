@@ -3,6 +3,14 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.12.1 (cloud branch)
+- AWS sign-in is now a choice: `signin = "cognito"` (the default: accounts you add with
+  `ved-aws add-user`, strong passwords, an authenticator app for everyone) or `"google"`
+  (Google Workspace, as before). Cognito's managed sign-in pages; AWS provider 6.
+- `ved-aws add-user`, `remove-user`, `reset-mfa`, `users`, `relink-accounts`.
+- `ved server disable-user` (signs out everywhere, revokes terminals) and `ved server reset-sso`
+  (for moving to another sign-in provider).
+
 ## 0.12.0 (cloud branch)
 **Ved Server on AWS, single sign-on, terminals and Git.** Kept on the `cloud` branch and
 released as `cloud-v0.12.0` (a pre-release); `main` is unchanged.

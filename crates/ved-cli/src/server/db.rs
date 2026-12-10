@@ -310,6 +310,17 @@ impl Db {
         Ok(())
     }
 
+    /// Forget sign-in bindings (one account, or all), so the next single sign-on binds afresh.
+    /// For moving to another sign-in provider; matching is then by email address.
+    pub fn clear_sso(&self, id: Option<i64>) -> Result<usize> {
+        Ok(match id {
+            Some(i) => self
+                .c()
+                .execute("UPDATE users SET sso_sub=NULL WHERE id=?1", [i])?,
+            None => self.c().execute("UPDATE users SET sso_sub=NULL", [])?,
+        })
+    }
+
     pub fn set_password(&self, id: i64, pw_hash: &str) -> Result<()> {
         let c = self.c();
         c.execute(

@@ -151,11 +151,11 @@ resource "aws_ssm_parameter" "config" {
         client_id         = aws_cognito_user_pool_client.ved.id
         client_secret_env = "VED_SSO_CLIENT_SECRET"
         allowed_domains   = [var.company_domain]
-        require_hd        = var.require_hd
+        require_hd        = local.google && var.require_hd
         admins            = [var.admin_email]
         auto_create       = true
-        label             = "Sign in with Google"
-        identity_provider = "Google"
+        label             = local.google ? "Sign in with Google" : "Sign in with your company account"
+        identity_provider = local.google ? "Google" : null
         password_login    = "admins"
       }
     }

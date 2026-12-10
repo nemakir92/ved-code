@@ -2,7 +2,7 @@
   "name": "ved-code",
   "displayName": "Ved",
   "description": "Agentic coding in your editor: streaming chat, side-by-side diff review, plan mode, @-mentions, agent teams \u2014 with any model and an OS sandbox.",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "publisher": "nemakir92",
   "license": "MIT",
   "repository": {

@@ -17,13 +17,18 @@ output "region" {
   value = var.region
 }
 
+output "user_pool_id" {
+  description = "The Cognito user pool (people's accounts)."
+  value       = aws_cognito_user_pool.ved.id
+}
+
 output "google_redirect_uri" {
-  description = "Add this as an Authorized redirect URI of your Google OAuth client."
+  description = "With signin = \"google\": add this as an Authorized redirect URI of your Google OAuth client."
   value       = "https://${aws_cognito_user_pool_domain.ved.domain}.auth.${var.region}.amazoncognito.com/oauth2/idpresponse"
 }
 
 output "google_javascript_origin" {
-  description = "Add this as an Authorized JavaScript origin of your Google OAuth client."
+  description = "With signin = \"google\": add this as an Authorized JavaScript origin of your Google OAuth client."
   value       = "https://${aws_cognito_user_pool_domain.ved.domain}.auth.${var.region}.amazoncognito.com"
 }
 

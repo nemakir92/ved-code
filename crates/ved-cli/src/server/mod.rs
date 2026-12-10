@@ -459,6 +459,15 @@ pub enum ServerCmd {
     ResetPassword { username: String },
     /// Store an organisation API key (read from stdin) for a provider
     SetKey { provider: String },
+    /// Disable an account at once: signs it out everywhere and revokes its terminals
+    DisableUser { username: String },
+    /// After changing sign-in provider: let accounts bind to the new one at their next sign-in
+    /// (matched by email address)
+    ResetSso {
+        username: Option<String>,
+        #[arg(long, conflicts_with = "username")]
+        all: bool,
+    },
     /// Show accounts, keys and settings
     Status,
 }
@@ -587,6 +596,39 @@ pub async fn run(cmd: ServerCmd, data: PathBuf) -> Result<i32> {
                 "saved the organisation key for {provider} ({})",
                 crypto::hint(key)
             );
+            Ok(0)
+        }
+        ServerCmd::DisableUser { username } => {
+            let db = open_db(&data)?;
+            let (u, _) = db
+                .user_by_name(&username)?
+                .ok_or_else(|| anyhow!("no account '{username}'"))?;
+            if u.is_admin() && u.active && db.active_admins()? <= 1 {
+                bail!("'{}' is the last active admin", u.username);
+            }
+            db.update_user(u.id, &json!({"active": false}))?;
+            db.log("cli", "user-updated", &u.username, "active=false");
+            println!(
+                "disabled {} (signed out everywhere; terminals revoked)",
+                u.username
+            );
+            Ok(0)
+        }
+        ServerCmd::ResetSso { username, all } => {
+            let db = open_db(&data)?;
+            let id = match (&username, all) {
+                (Some(n), _) => Some(
+                    db.user_by_name(n)?
+                        .ok_or_else(|| anyhow!("no account '{n}'"))?
+                        .0
+                        .id,
+                ),
+                (None, true) => None,
+                (None, false) => bail!("give a username, or --all"),
+            };
+            let n = db.clear_sso(id)?;
+            db.log("cli", "sso-reset", username.as_deref().unwrap_or("all"), "");
+            println!("{n} account(s) will bind to the sign-in provider at their next sign-in");
             Ok(0)
         }
         ServerCmd::Status => {
