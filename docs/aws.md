@@ -112,9 +112,20 @@ removed in Google are locked out of Ved too.
 While it's stopped, the address shows a "Ved is offline" page that opens Ved by itself once
 you start it. Workspaces, settings and conversations are kept on the disk.
 
-People who prefer a terminal can run `ved login --server <address>` on their own computer
-(Settings in the web app shows the exact command); their Ved then uses the company's models
-through the server, within their budget.
+People who prefer a terminal (Linux, macOS or WSL) can use Ved on their own computer:
+
+```bash
+# install the cloud build (cloud-v releases are not "latest", so name it)
+curl -fsSL https://raw.githubusercontent.com/nemakir92/ved-code/cloud/install.sh | sh -s -- --version cloud-v0.12.1
+ved login --server <address>      # shows a code; approve it in the browser
+cd ~/code/some-repo && ved        # their own files, the company's models
+ved logout --server               # when they're done with this computer
+```
+
+Their Ved then uses the company's models through the server, within their budget. The code
+and commands run on their computer, not in the server's sandbox; only what Ved sends to the
+model passes through the server. Settings → Terminal lists their signed-in computers and can
+sign one out; removing someone (`./ved-aws remove-user`) signs out all of theirs.
 
 ## Changing things
 
