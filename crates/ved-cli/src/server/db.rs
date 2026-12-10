@@ -118,6 +118,15 @@ CREATE TABLE IF NOT EXISTS conversations (
   updated INTEGER NOT NULL,
   PRIMARY KEY (user_id, id)
 );
+CREATE TABLE IF NOT EXISTS cli_tokens (
+  id INTEGER PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL DEFAULT '',
+  created INTEGER NOT NULL,
+  expires INTEGER NOT NULL,
+  last_used INTEGER
+);
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
@@ -164,6 +173,8 @@ impl Db {
             "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
         )?;
         c.execute_batch(SCHEMA)?;
+        // Columns added after 0.11 (ignored when they exist).
+        let _ = c.execute("ALTER TABLE users ADD COLUMN sso_sub TEXT", []);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -279,6 +290,26 @@ impl Db {
         )?)
     }
 
+    /// The single-sign-on subject an account is bound to, if any.
+    pub fn sso_sub(&self, id: i64) -> Option<String> {
+        self.c()
+            .query_row("SELECT sso_sub FROM users WHERE id=?1", [id], |r| {
+                r.get::<_, Option<String>>(0)
+            })
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+    }
+
+    pub fn bind_sso(&self, id: i64, sub: &str) -> Result<()> {
+        self.c().execute(
+            "UPDATE users SET sso_sub=?1 WHERE id=?2 AND sso_sub IS NULL",
+            params![sub, id],
+        )?;
+        Ok(())
+    }
+
     pub fn set_password(&self, id: i64, pw_hash: &str) -> Result<()> {
         let c = self.c();
         c.execute(
@@ -311,6 +342,7 @@ impl Db {
             )?;
             if !a {
                 c.execute("DELETE FROM web_sessions WHERE user_id=?1", [id])?;
+                c.execute("DELETE FROM cli_tokens WHERE user_id=?1", [id])?;
             }
         }
         if let Some(k) = patch["key_mode"].as_str() {
@@ -443,6 +475,69 @@ impl Db {
             "DELETE FROM invites WHERE substr(token_hash, 1, 12) = ?1",
             [id_prefix],
         )? > 0)
+    }
+
+    // ── terminal tokens (`ved login --server`) ──
+
+    pub fn add_cli_token(&self, token_hash: &str, user: i64, name: &str, ttl: i64) -> Result<()> {
+        let c = self.c();
+        c.execute("DELETE FROM cli_tokens WHERE expires < ?1", [now()])?;
+        c.execute(
+            "INSERT INTO cli_tokens(token_hash, user_id, name, created, expires) VALUES(?1,?2,?3,?4,?5)",
+            params![token_hash, user, name, now(), now() + ttl],
+        )?;
+        Ok(())
+    }
+
+    /// The active account a terminal token belongs to (and marks it used).
+    pub fn cli_token_user(&self, token_hash: &str) -> Option<User> {
+        let c = self.c();
+        let u = c
+            .query_row(
+                &format!(
+                    "SELECT u.{} FROM cli_tokens t JOIN users u ON u.id = t.user_id \
+                     WHERE t.token_hash=?1 AND t.expires > ?2 AND u.active = 1",
+                    USER_COLS.replace(", ", ", u.")
+                ),
+                params![token_hash, now()],
+                user_from,
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let _ = c.execute(
+            "UPDATE cli_tokens SET last_used=?1 WHERE token_hash=?2 AND (last_used IS NULL OR last_used < ?1 - 300)",
+            params![now(), token_hash],
+        );
+        Some(u)
+    }
+
+    pub fn cli_tokens(&self, user: i64) -> Result<Vec<Value>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT id, name, created, expires, last_used FROM cli_tokens WHERE user_id=?1 AND expires > ?2 ORDER BY created DESC",
+        )?;
+        let v = st
+            .query_map(params![user, now()], |r| {
+                Ok(json!({"id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "created": r.get::<_, i64>(2)?,
+                          "expires": r.get::<_, i64>(3)?, "last_used": r.get::<_, Option<i64>>(4)?}))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
+    pub fn drop_cli_token(&self, user: i64, id: i64) -> Result<bool> {
+        Ok(self.c().execute(
+            "DELETE FROM cli_tokens WHERE user_id=?1 AND id=?2",
+            params![user, id],
+        )? > 0)
+    }
+
+    pub fn drop_cli_token_by_hash(&self, token_hash: &str) -> bool {
+        self.c()
+            .execute("DELETE FROM cli_tokens WHERE token_hash=?1", [token_hash])
+            .map(|n| n > 0)
+            .unwrap_or(false)
     }
 
     // ── keys (encrypted by the caller) ──
@@ -640,6 +735,16 @@ impl Db {
             .optional()
             .ok()
             .flatten()
+    }
+
+    /// A consistent copy of the whole database (safe while the server runs).
+    pub fn backup_to(&self, path: &Path) -> Result<()> {
+        let tmp = path.with_extension("tmp");
+        let _ = std::fs::remove_file(&tmp);
+        self.c()
+            .execute("VACUUM INTO ?1", [tmp.to_string_lossy().to_string()])?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
     }
 
     // ── admin log ──

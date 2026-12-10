@@ -14,8 +14,11 @@
 
 pub mod crypto;
 pub mod db;
+pub mod egress;
 pub mod gateway;
+pub mod git;
 pub mod runner;
+pub mod sso;
 mod web;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -89,6 +92,50 @@ pub struct ServerConfig {
     pub providers: BTreeMap<String, ProviderConfig>,
     /// The ved binary run inside sandboxes (default: this one).
     pub ved_binary: Option<PathBuf>,
+    /// Single sign-on (OpenID Connect): Cognito, Google or another provider.
+    pub sso: Option<sso::SsoCfg>,
+    /// Git hosts people can connect (Settings → Git) and use through the Git proxy.
+    pub git_hosts: Vec<git::GitHost>,
+    /// Port (on 127.0.0.1) of the internet-allowlist proxy for sandboxes; 0 turns it off.
+    pub egress_port: u16,
+    /// Stop the machine when nobody has used the server for a while.
+    pub idle_stop: Option<IdleStop>,
+    /// Requests from anywhere but this machine must carry this header (name and the environment
+    /// variable holding its value), as set by CloudFront. Blocks direct access to the origin.
+    pub origin_secret: Option<OriginSecret>,
+    /// Run when a person's sandbox starts, to set their disk limit:
+    /// `<command…> <user id> <work folder> <home folder> <gigabytes>`.
+    pub quota_command: Vec<String>,
+    /// Disk limit per person (GB) passed to `quota_command`.
+    pub disk_gb: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IdleStop {
+    pub after_minutes: u64,
+    /// Don't stop within this long of starting.
+    pub min_uptime_minutes: u64,
+    /// The command that stops the machine. The default, `systemctl poweroff`, needs a polkit rule
+    /// letting the server's user power off (the AWS setup installs one); on EC2 a power-off stops
+    /// the instance, keeping its disks.
+    pub command: Vec<String>,
+}
+
+impl Default for IdleStop {
+    fn default() -> Self {
+        IdleStop {
+            after_minutes: 30,
+            min_uptime_minutes: 15,
+            command: vec!["systemctl".into(), "poweroff".into()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OriginSecret {
+    pub header: String,
+    pub value_env: String,
 }
 
 impl Default for ServerConfig {
@@ -107,6 +154,13 @@ impl Default for ServerConfig {
             sandbox: SandboxCfg::default(),
             providers,
             ved_binary: None,
+            sso: None,
+            git_hosts: git::default_hosts(),
+            egress_port: 3128,
+            idle_stop: None,
+            origin_secret: None,
+            quota_command: vec![],
+            disk_gb: 20,
         }
     }
 }
@@ -141,6 +195,9 @@ pub struct RuntimeSettings {
     pub allowed_models: Vec<String>,
     /// Managed settings given to every sandbox (see docs/admin.md).
     pub policy: Value,
+    /// "allowlist" (only `egress_allow`) or "open" (any public https site).
+    pub egress_mode: String,
+    pub egress_allow: Vec<String>,
 }
 
 pub fn default_policy() -> Value {
@@ -165,9 +222,32 @@ pub struct AppState {
     pub limiter: Mutex<HashMap<String, (u32, i64)>>,
     pub secure_cookies: bool,
     pub cgroups: bool,
+    pub sso: sso::Sso,
+    /// Terminal sign-ins waiting for approval in the browser.
+    pub cli_pending: Mutex<HashMap<String, CliPending>>,
+    /// Last time anyone used the server (for stopping the machine when idle).
+    pub last_activity: std::sync::atomic::AtomicI64,
+    pub egress: egress::Egress,
+    pub egress_on: bool,
+    pub started: i64,
+    pub origin_secret: Option<(String, String)>,
+    pub stopping: std::sync::atomic::AtomicBool,
+}
+
+pub struct CliPending {
+    pub poll_hash: String,
+    pub name: String,
+    pub created: i64,
+    /// Some(Ok((token, user id))) once approved, Some(Err(())) once denied.
+    pub outcome: Option<std::result::Result<(String, i64), ()>>,
 }
 
 impl AppState {
+    pub fn touch(&self) {
+        self.last_activity
+            .store(db::now(), std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn runtime_settings(&self) -> RuntimeSettings {
         let g = |k: &str| self.db.setting(k);
         let strings = |v: Option<Value>, d: &[&str]| -> Vec<String> {
@@ -191,6 +271,13 @@ impl AppState {
             policy: g("policy")
                 .filter(|v| v.is_object())
                 .unwrap_or_else(default_policy),
+            egress_mode: g("egress_mode")
+                .and_then(|v| v.as_str().map(String::from))
+                .filter(|m| m == "allowlist" || m == "open")
+                .unwrap_or_else(|| "allowlist".into()),
+            egress_allow: g("egress_allow")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_else(egress::default_allowlist),
         }
     }
 
@@ -230,6 +317,17 @@ impl AppState {
                     default_model: &rs.default_model,
                     policy_json: &rs.policy,
                     max_runners: self.cfg.max_runners,
+                    git_hosts: &self.cfg.git_hosts,
+                    egress_port: self.egress_on.then_some(self.cfg.egress_port),
+                    quota: (&self.cfg.quota_command, self.cfg.disk_gb),
+                    identity: (
+                        if user.name.is_empty() {
+                            user.username.clone()
+                        } else {
+                            user.name.clone()
+                        },
+                        user.username.contains('@').then(|| user.username.clone()),
+                    ),
                 },
             )
             .await
@@ -241,6 +339,69 @@ impl AppState {
 }
 
 /// Create a one-time link to set a password (new account or reset). Valid for `hours`.
+/// Stop every sandbox, then run the configured command that stops the machine.
+pub async fn stop_machine(st: &AppState) {
+    let Some(is) = &st.cfg.idle_stop else { return };
+    if st.stopping.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    for r in st.runners.all() {
+        r.stop();
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(6)).await;
+    if let Some((cmd, args)) = is.command.split_first() {
+        eprintln!("stopping the machine: {}", is.command.join(" "));
+        if let Err(e) = std::process::Command::new(cmd).args(args).status() {
+            eprintln!("could not stop the machine: {e}");
+            st.stopping
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+}
+
+fn daily_backup(st: &AppState) -> Result<()> {
+    let dir = st.data.join("backups");
+    std::fs::create_dir_all(&dir)?;
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    let target = dir.join(format!("ved-{today}.db"));
+    if target.exists() {
+        return Ok(());
+    }
+    st.db.backup_to(&target)?;
+    let mut old: Vec<_> = std::fs::read_dir(&dir)?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().map(|x| x == "db").unwrap_or(false))
+        .collect();
+    old.sort();
+    while old.len() > 7 {
+        let _ = std::fs::remove_file(old.remove(0));
+    }
+    Ok(())
+}
+
+/// Tell systemd (Type=notify) the server is ready, so firewall rules that refer to its
+/// sandbox group can be loaded after it exists.
+fn notify_ready() {
+    #[cfg(target_os = "linux")]
+    if let Ok(p) = std::env::var("NOTIFY_SOCKET") {
+        use std::os::unix::net::UnixDatagram;
+        let Ok(s) = UnixDatagram::unbound() else {
+            return;
+        };
+        let r = if let Some(name) = p.strip_prefix('@') {
+            use std::os::linux::net::SocketAddrExt;
+            std::os::unix::net::SocketAddr::from_abstract_name(name.as_bytes())
+                .and_then(|a| s.send_to_addr(b"READY=1", &a))
+        } else {
+            s.send_to(b"READY=1", &p)
+        };
+        if let Err(e) = r {
+            eprintln!("could not notify systemd: {e}");
+        }
+    }
+}
+
 pub fn make_link(
     db: &db::Db,
     kind: &str,
@@ -481,6 +642,12 @@ async fn start(data: PathBuf, allow_no_sandbox: bool, allow_root: bool) -> Resul
         );
     }
     let cfg = ServerConfig::load(&data)?;
+    if let Some(s) = &cfg.sso {
+        s.check()?;
+        if !sso::secure_url(&cfg.base_url()) {
+            bail!("single sign-on needs an https public_url");
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -533,6 +700,30 @@ async fn start(data: PathBuf, allow_no_sandbox: bool, allow_root: bool) -> Resul
     let listener = tokio::net::TcpListener::bind(&cfg.listen)
         .await
         .with_context(|| format!("listening on {}", cfg.listen))?;
+    let egress_listener = if cfg.egress_port > 0 {
+        Some(
+            tokio::net::TcpListener::bind(("127.0.0.1", cfg.egress_port))
+                .await
+                .with_context(|| {
+                    format!(
+                        "starting the internet-allowlist proxy on 127.0.0.1:{}",
+                        cfg.egress_port
+                    )
+                })?,
+        )
+    } else {
+        None
+    };
+    let origin_secret = match &cfg.origin_secret {
+        Some(o) => {
+            let v = std::env::var(&o.value_env).unwrap_or_default();
+            if v.len() < 16 {
+                bail!("origin_secret: set {} (16+ characters)", o.value_env);
+            }
+            Some((o.header.to_ascii_lowercase(), v))
+        }
+        None => None,
+    };
     let addr = listener.local_addr()?;
     let gw_ip = if addr.ip().is_unspecified() {
         "127.0.0.1".to_string()
@@ -556,6 +747,14 @@ async fn start(data: PathBuf, allow_no_sandbox: bool, allow_root: bool) -> Resul
         limiter: Mutex::default(),
         secure_cookies: secure,
         cgroups: cgroup.is_some(),
+        sso: sso::Sso::default(),
+        cli_pending: Mutex::default(),
+        last_activity: std::sync::atomic::AtomicI64::new(db::now()),
+        egress: egress::Egress::default(),
+        egress_on: egress_listener.is_some(),
+        started: db::now(),
+        origin_secret,
+        stopping: std::sync::atomic::AtomicBool::new(false),
         cfg,
         data,
         db,
@@ -574,11 +773,50 @@ async fn start(data: PathBuf, allow_no_sandbox: bool, allow_root: bool) -> Resul
             reaper.reap(idle);
         }
     });
+    if let Some(l) = egress_listener {
+        tokio::spawn(egress::serve(st.clone(), l));
+    }
+    if let Some(is) = st.cfg.idle_stop.clone() {
+        let s = st.clone();
+        tokio::spawn(async move {
+            let mut t = tokio::time::interval(std::time::Duration::from_secs(60));
+            loop {
+                t.tick().await;
+                let now = db::now();
+                let last = s.last_activity.load(std::sync::atomic::Ordering::Relaxed);
+                if s.runners.all().is_empty()
+                    && now - last > (is.after_minutes.max(1) * 60) as i64
+                    && now - s.started > (is.min_uptime_minutes * 60) as i64
+                {
+                    s.db.log(
+                        "server",
+                        "machine-stopped",
+                        "",
+                        &format!("idle for {} min", is.after_minutes),
+                    );
+                    stop_machine(&s).await;
+                    break;
+                }
+            }
+        });
+    }
+    // A consistent copy of the database every day (kept 7 days), for backups to pick up.
+    let b = st.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            t.tick().await;
+            if let Err(e) = daily_backup(&b) {
+                eprintln!("database backup failed: {e:#}");
+            }
+        }
+    });
     println!(
         "Ved Server listening on http://{addr}  (open {})",
         st.cfg.base_url()
     );
     let app = web::router(st.clone());
+    notify_ready();
     let stopping = st.runners.clone();
     axum::serve(
         listener,

@@ -142,13 +142,22 @@ pub async fn handle(
                 .map(String::from)
         })
         .unwrap_or_default();
-    let Some(user_id) = st.runners.user_for_token(&crypto::token_hash(&presented)) else {
+    // A sandbox's token, or a terminal's (`ved login --server`).
+    let th = crypto::token_hash(&presented);
+    let user = if let Some(user_id) = st.runners.user_for_token(&th) {
+        match st.db.user(user_id) {
+            Ok(Some(u)) if u.active => u,
+            _ => return error(StatusCode::FORBIDDEN, "this account is disabled"),
+        }
+    } else if presented.starts_with("vcli-") {
+        match st.db.cli_token_user(&th) {
+            Some(u) => u,
+            None => return error(StatusCode::UNAUTHORIZED, "this terminal's sign-in has expired or was revoked: run `ved login --server` again"),
+        }
+    } else {
         return error(StatusCode::UNAUTHORIZED, "unknown or expired gateway token");
     };
-    let user = match st.db.user(user_id) {
-        Ok(Some(u)) if u.active => u,
-        _ => return error(StatusCode::FORBIDDEN, "this account is disabled"),
-    };
+    st.touch();
     let Some(pcfg) = st.cfg.providers.get(&provider).cloned() else {
         return error(
             StatusCode::NOT_FOUND,
@@ -259,7 +268,7 @@ pub async fn handle(
                 0.0,
             );
             return error(
-                StatusCode::BAD_GATEWAY,
+                StatusCode::SERVICE_UNAVAILABLE,
                 &format!("upstream: {}", ved_core::net::error_chain(&e)),
             );
         }
@@ -311,7 +320,7 @@ pub async fn handle(
         rx.recv().await.map(|item| (item, rx))
     });
     out.body(Body::from_stream(stream))
-        .unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY, "bad upstream response"))
+        .unwrap_or_else(|_| error(StatusCode::SERVICE_UNAVAILABLE, "bad upstream response"))
 }
 
 #[cfg(test)]

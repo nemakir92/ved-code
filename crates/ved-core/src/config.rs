@@ -42,6 +42,10 @@ pub struct ProviderConfig {
     /// strict servers reject the extra field, so it is off by default.
     #[serde(default)]
     pub send_reasoning: bool,
+    /// Which stored credential holds the key, when it isn't the provider's own name. Set by
+    /// `ved login --server`, so the server sign-in and a personal key don't overwrite each other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -243,6 +247,7 @@ impl Default for Settings {
             max_tokens_field: field.map(String::from),
             extra_headers: BTreeMap::new(),
             send_reasoning: false,
+            credential: None,
         };
         providers.insert(
             "anthropic".into(),

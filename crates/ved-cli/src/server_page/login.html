@@ -12,7 +12,9 @@
   <main class="card">
     <div class="brand"><img src="/static/icon.png" alt="">Ved</div>
     <h1>Sign in</h1>
-    <p class="muted">Use the account your administrator set up for you.</p>
+    <p class="muted" id="intro">Use the account your administrator set up for you.</p>
+    <a class="btn sso" id="sso" href="/auth/sso" hidden></a>
+    <details id="pwbox" hidden><summary class="muted">Administrator sign-in with a password</summary></details>
     <form id="login">
       <label>Username <input id="username" name="username" autocomplete="username" required autofocus></label>
       <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>

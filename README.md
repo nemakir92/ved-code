@@ -209,6 +209,12 @@ sudo systemctl enable --now ved-server     # packaging/server/ved-server.service
 
 See [docs/server.md](docs/server.md) for installation, HTTPS, sizing and the security model.
 
+**On AWS:** `deploy/aws` sets it all up with Terraform (CloudFront address, "Sign in with Google"
+through Cognito, an EC2 server that starts on demand and stops when idle, encrypted secrets,
+backups, alarms): see [docs/aws.md](docs/aws.md). People can also use the server's models from
+their own terminal with `ved login --server <address>`, and connect GitHub or GitLab so the
+agent works with their own access.
+
 ## Editors and other front-ends: `ved serve`
 
 `ved serve` is the app server for every surface: `--stdio` for editor extensions, or a WebSocket on `127.0.0.1` that requires the token from `~/.ved/serve.json` and refuses browser origins you haven't allowed. It speaks JSON-RPC. You can create sessions, send messages and commands, stream events, interrupt agents, and answer approvals, plan reviews and confirmations. The full protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).

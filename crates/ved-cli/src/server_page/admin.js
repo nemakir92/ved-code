@@ -77,7 +77,12 @@
   function render() {
     if (!data) return;
     const s = data.server;
-    $("server").textContent = "Ved " + s.version + " · sandbox " + s.sandbox + (s.limits ? " · limits on" : " · limits off");
+    put($("server"), "Ved " + s.version + " · sandbox " + s.sandbox + (s.limits ? " · limits on" : " · limits off") +
+      (s.idle_stop ? " · stops after " + s.idle_stop + " min idle " : " "),
+      s.idle_stop ? h("button", { class: "btn ghost small", onclick: async () => {
+        if (!confirm("Stop the server now? Everyone's sessions end, and the machine shuts down until you start it again.")) return;
+        try { await api("POST", "/api/admin/stop-server"); put($("server"), "Stopping… you can close this page."); } catch (e) { toast(e.message); }
+      } }, "Stop server") : null);
     const users = data.users;
     const month = users.reduce((a, u) => a + (u.month.cost_usd || 0), 0);
     const calls = users.reduce((a, u) => a + (u.month.calls || 0), 0);
@@ -96,13 +101,18 @@
   let lastLink = null;
   function people() {
     const box = $("tab-people");
-    const uname = h("input", { placeholder: "username", "aria-label": "Username", autocomplete: "off" });
+    const sso = data.server.sso;
+    const uname = h("input", { placeholder: sso ? "name@" + sso.allowed_domains[0] : "username", "aria-label": "Username", autocomplete: "off" });
     const role = h("select", { "aria-label": "Role" }, h("option", { value: "member" }, "Member"), h("option", { value: "admin" }, "Admin"));
-    const invite = h("div", { class: "panel" }, h("h2", {}, "Invite someone"),
+    const invite = h("div", { class: "panel" }, h("h2", {}, sso ? "Add someone" : "Invite someone"),
+      sso ? h("p", { class: "muted note" }, sso.auto_create
+        ? "Anyone with a company account (" + sso.allowed_domains.join(", ") + ") can sign in; adding them here is only needed to make someone an admin ahead of time."
+        : "People sign in with their company account once you add them here.") : null,
       h("div", { class: "row" }, uname, role, h("button", { class: "btn", onclick: () => act(async () => {
         const r = await api("POST", "/api/admin/invites", { username: uname.value.trim(), role: role.value });
-        lastLink = { link: r.link, note: "Send this sign-up link to " + uname.value.trim() + ". It works once and expires in " + r.expires_hours + " hours." };
-      }) }, "Create sign-up link")));
+        if (r.link) lastLink = { link: r.link, note: "Send this sign-up link to " + uname.value.trim() + ". It works once and expires in " + r.expires_hours + " hours." };
+        else toast(r.note || "Added");
+      }) }, sso ? "Add" : "Create sign-up link")));
     const rs = data.settings;
     const rows = data.users.map((u) => {
       const r = u.runner;
@@ -190,6 +200,11 @@
     });
     const models = h("textarea", { rows: "4", "aria-label": "Allowed models", placeholder: "anthropic/claude-sonnet\nopenai/gpt-5" });
     models.value = s.allowed_models.join("\n");
+    const emode = h("select", { "aria-label": "Internet access" }, h("option", { value: "allowlist" }, "Only the sites below (recommended)"), h("option", { value: "open" }, "Any public website"));
+    emode.value = s.egress_mode;
+    const eallow = h("textarea", { rows: "8", class: "code", "aria-label": "Allowed sites", spellcheck: "false" });
+    eallow.value = s.egress_allow.join("\n");
+    const eg = data.server.egress;
     const policy = h("textarea", { class: "code", "aria-label": "Policy JSON", spellcheck: "false" });
     policy.value = JSON.stringify(s.policy, null, 2);
     const msg = h("div", { class: "err", role: "alert" });
@@ -203,6 +218,8 @@
         default_budget_usd: budget.value === "" ? null : Number(budget.value),
         allowed_modes: modes.map((l) => l.querySelector("input")).filter((c) => c.checked).map((c) => c.value),
         allowed_models: models.value.split("\n").map((x) => x.trim()).filter(Boolean),
+        egress_mode: emode.value,
+        egress_allow: eallow.value.split("\n").map((x) => x.trim()).filter(Boolean),
         policy: pol,
       }), "Settings saved (policy changes apply to sessions that start from now)");
     } }, "Save settings");
@@ -214,6 +231,12 @@
       h("div", { class: "panel grid2" }, h("h2", {}, "What people may do"),
         h("div", {}, h("div", { class: "muted" }, "Permission modes"), modes),
         h("label", {}, "Allowed models: one prefix per line (empty = any)", models)),
+      h("div", { class: "panel grid2" }, h("h2", {}, "Internet access from sessions"),
+        h("p", { class: "muted note" }, !eg.on ? "The allowlist proxy is off on this server (egress_port in server.json)."
+          : eg.enforced ? "Enforced: sessions can only reach the internet through this list."
+          : "Not enforced by the firewall on this machine: sessions use the list, but a program could go around it (see the deployment guide)."),
+        h("label", {}, "Sessions may reach", emode),
+        h("label", {}, "Allowed sites, one per line (example.com, or *.example.com for its subdomains). Model calls and Git through the server are always allowed.", eallow)),
       h("div", { class: "panel" }, h("h2", {}, "Policy for every session"),
         h("p", { class: "muted" }, "Managed settings applied inside each sandbox and read-only there (deny rules, disabled features, audit). See the admin guide."),
         policy),

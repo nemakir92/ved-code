@@ -110,8 +110,73 @@ unavailable inside a person's session; the per-person sandbox is still the bound
 | `sandbox.pass_env` | Server environment variables copied into sandboxes, for proxies and certificates. Never list secrets: the agent can read everything in its sandbox |
 | `providers` | Model providers the gateway can reach. Add a local server (Ollama, vLLM) here to offer it to everyone. `api_key_env` names a server environment variable that can hold the organisation key (e.g. in `/etc/ved-server.env`) |
 | `ved_binary` | The `ved` binary run inside sandboxes (default: the running one) |
+| `sso` | Single sign-on (below) |
+| `git_hosts` | Git hosts people can connect: `[{"host": "github.com", "kind": "github"}, {"host": "gitlab.com", "kind": "gitlab"}]` by default; add your own GitLab (`"url"` when it isn't `https://<host>`) |
+| `egress_port` | Port on 127.0.0.1 of the internet-allowlist proxy for sandboxes (default 3128; 0 turns it off) |
+| `idle_stop` | `{"after_minutes": 30, "min_uptime_minutes": 15, "command": ["systemctl", "poweroff"]}`: power the machine off when nobody has used Ved for a while; also enables the admin page's **Stop server** button |
+| `origin_secret` | `{"header": "X-Origin-Verify", "value_env": "VED_ORIGIN_SECRET"}`: requests not from this machine must carry this header (set by your CDN or proxy) |
+| `quota_command`, `disk_gb` | Run `<command> <user id> <work> <home> <GB>` when a sandbox starts, to set a disk limit (the AWS setup uses XFS project quotas instead) |
 
 Restart the service after changing it. Changes made in the admin page apply without a restart.
+
+## Single sign-on
+
+```json
+"sso": {
+  "issuer": "https://cognito-idp.ap-south-1.amazonaws.com/ap-south-1_AbCdEf",
+  "client_id": "…",
+  "client_secret_env": "VED_SSO_CLIENT_SECRET",
+  "allowed_domains": ["yourcompany.com"],
+  "admins": ["you@yourcompany.com"],
+  "identity_provider": "Google",
+  "password_login": "admins"
+}
+```
+
+Any OpenID Connect provider works: Amazon Cognito (with Google Workspace behind it, as the
+[AWS setup](aws.md) does), Google directly (`"issuer": "https://accounts.google.com"`), Microsoft
+Entra, Okta, Keycloak. The browser is sent to the provider with PKCE, a state bound to the browser
+and a nonce; the ID token's signature, issuer, audience, expiry and nonce are checked. Only
+verified emails in `allowed_domains` get in (with `require_hd`, Google's hosted-domain claim must
+match too). Accounts are created on first sign-in (`auto_create`) and bound to the provider's
+subject, so a reassigned address can't take over an old account. `admins` become admins.
+`password_login` decides who may still use a password: `admins` (a break-glass account), `all` or
+`none`. The provider's redirect URI is `<public_url>/auth/sso/callback`.
+
+## Terminals: `ved login --server`
+
+People can use Ved in a terminal on their own computer with the company's models:
+
+```bash
+ved login --server https://ved.example.com    # opens a page to approve this terminal
+ved -p "summarise the open TODOs"              # model calls go through the server
+ved logout --server                            # revokes the token, restores own settings
+```
+
+The terminal shows a code; the person approves it in a browser where they are signed in (the
+page shows the same code). The token lasts 90 days, works only for the gateway (within the
+person's budget and the model allowlist), is listed in Settings with a Revoke button, and stops
+working when the account is disabled. The person's own stored keys are untouched.
+
+## Git
+
+Under **Settings → Git**, each person adds a token for GitHub and/or GitLab (or your own GitLab):
+a fine-grained GitHub token with *Contents: read and write*, or a GitLab token with
+`read_repository` and `write_repository`. It is checked with the host, stored encrypted, and
+never enters the sandbox: Git in the sandbox sends `https://github.com/…` (and `git@github.com:…`)
+to the server's Git proxy, which adds the token. Commits carry the person's name and email, and
+every push is in the admin activity log.
+
+## Internet access from sessions
+
+Sessions reach the internet through an allowlist proxy on the server (`HTTPS_PROXY` is set in
+every sandbox). By default only Git hosts and package registries (npm, PyPI, crates.io, Go,
+Maven, RubyGems, NuGet, Packagist, Ubuntu) are allowed; admins edit the list, or open it to any
+public website, under **Admin → Settings**. Internal addresses (private networks, the cloud
+metadata service) are refused even for allowed names, and blocked attempts are logged. On a
+server with the firewall from the AWS setup (`deploy/aws/files/ved-firewall`, nftables matching
+the sandboxes' cgroup), programs in sandboxes can't go around the proxy; the admin page shows
+whether this is enforced.
 
 ## What admins control
 

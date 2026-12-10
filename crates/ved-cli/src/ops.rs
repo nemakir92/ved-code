@@ -703,7 +703,7 @@ pub async fn serve(o: Options) -> Result<()> {
     }
 }
 
-fn open_browser(url: &str) {
+pub(crate) fn open_browser(url: &str) {
     let wsl = std::fs::read_to_string("/proc/version")
         .map(|v| v.to_ascii_lowercase().contains("microsoft"))
         .unwrap_or(false);

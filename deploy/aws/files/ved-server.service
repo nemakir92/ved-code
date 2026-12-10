@@ -1,0 +1,36 @@
+[Unit]
+Description=Ved Server (Ved for your team in the browser)
+After=network-online.target ved-prepare.service
+Wants=network-online.target
+Requires=ved-prepare.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=ved
+Group=ved
+EnvironmentFile=/run/ved-server/env
+ExecStart=/usr/local/bin/ved server start --data /var/lib/ved-server
+# Once ready: the firewall that keeps sandboxes to the internet allowlist.
+ExecStartPost=+/usr/local/lib/ved/ved-firewall 8080 3128
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=30
+StandardOutput=append:/var/log/ved-server/server.log
+StandardError=inherit
+# Each person's sandbox gets its own memory and process limits.
+Delegate=yes
+LimitNOFILE=65536
+TasksMax=infinity
+# Hardening that still lets bubblewrap build sandboxes (no RestrictNamespaces= / PrivateUsers=).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ved-server /var/log/ved-server
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

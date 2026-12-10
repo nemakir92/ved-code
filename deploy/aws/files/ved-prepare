@@ -1,0 +1,74 @@
+#!/bin/bash
+# Ved Server: runs as root before each start. Puts the secrets in a private file for the service,
+# installs the Ved version named in the settings, creates the database on first start, and merges
+# the Terraform-managed settings into server.json.
+set -euo pipefail
+. /etc/ved-server/aws.env
+AWS=/usr/local/bin/aws
+umask 077
+install -d -m 755 /run/ved-server
+
+# Settings (retried: on first boot Terraform may still be creating them).
+CONF=""
+for _ in $(seq 1 60); do
+  if CONF=$($AWS ssm get-parameter --region "$REGION" --name "$PARAM" --query Parameter.Value --output text 2>/dev/null); then
+    break
+  fi
+  sleep 10
+done
+[ -n "$CONF" ] || { echo "ved-prepare: can't read $PARAM" >&2; exit 1; }
+
+# Secrets: only ever in this root-only file, which systemd hands to the service.
+SECRET=$($AWS secretsmanager get-secret-value --region "$REGION" --secret-id "$SECRET_ID" --query SecretString --output text)
+{
+  echo "VED_SERVER_MASTER_KEY=$(jq -r .master_key <<<"$SECRET")"
+  echo "VED_ORIGIN_SECRET=$(jq -r .origin_secret <<<"$SECRET")"
+  echo "VED_SSO_CLIENT_SECRET=$(jq -r .sso_client_secret <<<"$SECRET")"
+} > /run/ved-server/env.new
+mv /run/ved-server/env.new /run/ved-server/env
+chmod 600 /run/ved-server/env
+unset SECRET
+
+# Ved itself, at the version in the settings (checksum verified).
+WANT=$(jq -r .version <<<"$CONF")
+REPO=$(jq -r .repo <<<"$CONF")
+PREFIX=$(jq -r '.tag_prefix // "v"' <<<"$CONF")
+TARGET=$(jq -r .target <<<"$CONF")
+HAVE=$(/usr/local/bin/ved --version 2>/dev/null | awk '{print $2}' || true)
+if [ "$HAVE" != "$WANT" ]; then
+  T=$(mktemp -d)
+  URL="https://github.com/$REPO/releases/download/$PREFIX$WANT/ved-$TARGET.tar.gz"
+  curl -fsSL --retry 5 -o "$T/ved.tgz" "$URL"
+  curl -fsSL --retry 5 -o "$T/ved.tgz.sha256" "$URL.sha256"
+  (cd "$T" && echo "$(awk '{print $1}' ved.tgz.sha256)  ved.tgz" | sha256sum -c -)
+  tar -C "$T" -xzf "$T/ved.tgz"
+  install -m 755 "$T/ved-$TARGET/ved" /usr/local/bin/ved.new
+  mv /usr/local/bin/ved.new /usr/local/bin/ved
+  rm -rf "$T"
+  echo "ved-prepare: installed Ved $WANT (was ${HAVE:-none})"
+fi
+
+# First start: the database, plus a one-time link for the break-glass admin account.
+if [ ! -f "$DATA/server.json" ]; then
+  set -a
+  . /run/ved-server/env
+  set +a
+  runuser -u ved -w VED_SERVER_MASTER_KEY -- /usr/local/bin/ved server --data "$DATA" init \
+    --admin admin --public-url "$(jq -r .public_url <<<"$CONF")" --listen 0.0.0.0:8080 > "$DATA/first-admin-link.txt"
+  chown ved:ved "$DATA/first-admin-link.txt"
+  chmod 600 "$DATA/first-admin-link.txt"
+fi
+
+# Settings managed by Terraform win over server.json; everything else in it is kept.
+jq --argjson c "$(jq '.server' <<<"$CONF")" '
+  (. * ($c | with_entries(select(.value != null))))
+  | if $c.idle_stop == null then del(.idle_stop) else . end
+' "$DATA/server.json" > "$DATA/server.json.new"
+chown ved:ved "$DATA/server.json.new"
+chmod 600 "$DATA/server.json.new"
+mv "$DATA/server.json.new" "$DATA/server.json"
+
+jq -r .disk_gb <<<"$CONF" > /etc/ved-server/disk_gb
+
+# Use all of the data disk (after data_volume_gb was raised).
+xfs_growfs "$DATA" >/dev/null 2>&1 || true

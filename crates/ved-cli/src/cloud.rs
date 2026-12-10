@@ -266,7 +266,7 @@ pub async fn start_proxy(
         ProviderKind::Anthropic => format!("{base}/v1/messages"),
         _ => format!("{base}/chat/completions"),
     };
-    let key = ved_core::credentials::resolve(provider, cfg.api_key_env.as_deref()).map(|(k, _)| k);
+    let key = ved_core::credentials::resolve_cfg(provider, &cfg).map(|(k, _)| k);
     if key.is_none() && ved_core::providers::key_required(provider, &cfg) {
         bail!("no API key for '{provider}': run `ved login {provider}`");
     }
@@ -716,6 +716,7 @@ mod tests {
                 max_tokens_field: None,
                 extra_headers: Default::default(),
                 send_reasoning: false,
+                credential: None,
             },
         );
         std::env::set_var("VED_TEST_UPSTREAM_KEY", "real-secret");

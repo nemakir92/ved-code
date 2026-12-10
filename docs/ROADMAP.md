@@ -73,7 +73,11 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 
 ## v0.11: Ved Server ✅
 * `ved server`: accounts and invites, a bubblewrap sandbox per person, a key gateway with organisation or personal keys, monthly budgets and an allowed-model list, the web app (the VS Code chat view), an admin page with Ved Ops. See docs/server.md.
-* Next: sign-in with the company's identity provider (OIDC / SAML: Google Workspace, Microsoft Entra, Okta), an egress allowlist per sandbox, disk quotas, and running across several machines.
+* Next: see v0.12.
+
+## v0.12: Ved Server on AWS ✅
+* Single sign-on (OIDC; Cognito + Google Workspace), `ved login --server`, Git through the server, internet allowlist, idle stop, `deploy/aws` (Terraform). See docs/aws.md.
+* Next: Postgres and several runner machines (the "grow" step), a network namespace per sandbox, SAML.
 
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). ~~Extended thinking / reasoning-effort controls~~ (shipped in v0.8).

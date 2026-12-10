@@ -320,7 +320,7 @@ impl Conn {
                     .iter()
                     .filter(|(_, c)| c.kind != ved_core::config::ProviderKind::Mock)
                     .map(|(n, c)| {
-                        let src = ved_core::credentials::resolve(n, c.api_key_env.as_deref());
+                        let src = ved_core::credentials::resolve_cfg(n, c);
                         json!({"name": n, "needsKey": ved_core::providers::key_required(n, c),
                                "hasKey": src.is_some(), "source": src.map(|(_, s)| s.label()),
                                "keyUrl": crate::login::key_url(n)})

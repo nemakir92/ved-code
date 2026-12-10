@@ -1,0 +1,7 @@
+# Terraform state and variables contain secrets (keys, the Google client secret).
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+.build/
