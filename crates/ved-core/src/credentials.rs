@@ -127,6 +127,18 @@ pub fn resolve(provider: &str, env_var: Option<&str>) -> Option<(String, KeySour
 }
 
 /// Save a key: keychain if available, otherwise the 0600 file. Returns where it went.
+/// The key for a configured provider: its environment variable, then the stored credential
+/// (the provider's own, or the one named by `credential`).
+pub fn resolve_cfg(
+    provider: &str,
+    cfg: &crate::config::ProviderConfig,
+) -> Option<(String, KeySource)> {
+    resolve(
+        cfg.credential.as_deref().unwrap_or(provider),
+        cfg.api_key_env.as_deref(),
+    )
+}
+
 pub fn save(provider: &str, key: &str) -> Result<KeySource> {
     let key = key.trim().to_string();
     anyhow::ensure!(!key.is_empty(), "empty key");

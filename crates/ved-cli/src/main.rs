@@ -233,9 +233,18 @@ enum Cmd {
     Login {
         /// anthropic | openai | openrouter | any configured provider
         provider: Option<String>,
+        /// Sign this terminal in to a Ved Server (approve it in the browser); model calls then
+        /// use the company's keys through the server
+        #[arg(long, value_name = "URL", conflicts_with = "provider")]
+        server: Option<String>,
     },
     /// Remove stored API keys (all, or one provider)
-    Logout { provider: Option<String> },
+    Logout {
+        provider: Option<String>,
+        /// Sign this terminal out of its Ved Server
+        #[arg(long, conflicts_with = "provider")]
+        server: bool,
+    },
     /// Show which API keys are available and where they come from
     Auth,
     /// Guided setup: provider, key, default model, system check
@@ -587,7 +596,7 @@ async fn doctor(cwd: &std::path::Path) -> Result<()> {
     );
     println!("providers:");
     for (name, p) in &s.providers {
-        let key = match ved_core::credentials::resolve(name, p.api_key_env.as_deref()) {
+        let key = match ved_core::credentials::resolve_cfg(name, p) {
             Some((k, src)) => format!("✓ {} from {}", ved_core::credentials::mask(&k), src.label()),
             None if ved_core::providers::key_required(name, p) => {
                 format!("✗ no key — ved login {name}")
@@ -1047,8 +1056,12 @@ async fn real_main(cli: Cli) -> Result<i32> {
                 DaemonCmd::Install => daemon::install(),
             };
         }
-        Some(Cmd::Login { provider }) => return login::login(provider.clone()).await,
-        Some(Cmd::Logout { provider }) => return login::logout(provider.clone()),
+        Some(Cmd::Login {
+            server: Some(url), ..
+        }) => return login::server_login(url).await,
+        Some(Cmd::Login { provider, .. }) => return login::login(provider.clone()).await,
+        Some(Cmd::Logout { server: true, .. }) => return login::server_logout().await,
+        Some(Cmd::Logout { provider, .. }) => return login::logout(provider.clone()),
         Some(Cmd::Auth) => return login::status(),
         Some(Cmd::Setup) => {
             return Ok(if wizard::run().await?.is_some() { 0 } else { 1 });

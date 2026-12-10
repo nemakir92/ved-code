@@ -51,8 +51,7 @@ pub fn needs_setup(model_override: Option<&str>) -> bool {
     let Some(cfg) = s.providers.get(&p) else {
         return false;
     };
-    ved_core::providers::key_required(&p, cfg)
-        && credentials::resolve(&p, cfg.api_key_env.as_deref()).is_none()
+    ved_core::providers::key_required(&p, cfg) && credentials::resolve_cfg(&p, cfg).is_none()
 }
 
 /// Models a local OpenAI-compatible server reports.
@@ -130,7 +129,7 @@ pub async fn run() -> Result<Option<String>> {
     {
         let has = cfg
             .as_ref()
-            .and_then(|c| credentials::resolve(provider, c.api_key_env.as_deref()))
+            .and_then(|c| credentials::resolve_cfg(provider, c))
             .is_some();
         if has {
             eprintln!("{GREEN}✓{RESET} a {provider} key is already available");

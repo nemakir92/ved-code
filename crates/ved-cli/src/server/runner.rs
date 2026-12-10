@@ -412,6 +412,13 @@ pub struct Launch<'a> {
     pub default_model: &'a str,
     pub policy_json: &'a Value,
     pub max_runners: usize,
+    pub git_hosts: &'a [super::git::GitHost],
+    /// Port of the internet-allowlist proxy, when it is on.
+    pub egress_port: Option<u16>,
+    /// Disk limit: (command, gigabytes)
+    pub quota: (&'a [String], u64),
+    /// (name, email) for Git commits
+    pub identity: (String, Option<String>),
 }
 
 impl Runners {
@@ -508,16 +515,47 @@ impl Runners {
             let _ = std::fs::set_permissions(&policy_file, std::fs::Permissions::from_mode(0o644));
         }
 
+        if let Some((cmd, args)) = l.quota.0.split_first() {
+            let st = std::process::Command::new(cmd)
+                .args(args)
+                .arg(user.to_string())
+                .arg(&dirs.work)
+                .arg(&dirs.home)
+                .arg(l.quota.1.to_string())
+                .status();
+            if !st.map(|s| s.success()).unwrap_or(false) {
+                eprintln!("ved server: setting the disk limit for {username} failed");
+            }
+        }
         let token = format!("vgw-{}", crypto::token());
         let token_hash = crypto::token_hash(&token);
+        // Git settings for this sandbox (read-only inside): GitHub/GitLab via the Git proxy.
+        let gitconfig = l
+            .data
+            .join("runtime")
+            .join(format!("user-{user}.gitconfig"));
+        std::fs::create_dir_all(gitconfig.parent().unwrap())?;
+        crypto::write_private(
+            &gitconfig,
+            super::git::sandbox_gitconfig(
+                l.git_hosts,
+                l.gateway_base,
+                &token,
+                &l.identity.0,
+                l.identity.1.as_deref(),
+            )
+            .as_bytes(),
+        )?;
         let mut cmd = sandbox_command(
             l.sandbox,
             l.ved_bin,
             &dirs,
             &policy_file,
+            &gitconfig,
             username,
             &token,
             l.gateway_base,
+            l.egress_port,
         )?;
         let cg = self
             .cgroup
@@ -655,14 +693,17 @@ fn rotate_log(p: &Path) {
 }
 
 /// The bubblewrap command line for one user.
+#[allow(clippy::too_many_arguments)]
 pub fn sandbox_command(
     sb: &SandboxCfg,
     ved_bin: &Path,
     dirs: &UserDirs,
     policy: &Path,
+    gitconfig: &Path,
     username: &str,
     token: &str,
     gateway_base: &str,
+    egress_port: Option<u16>,
 ) -> Result<tokio::process::Command> {
     let mut envs: Vec<(&str, String)> = vec![
         ("HOME", "/home/ved".into()),
@@ -680,7 +721,25 @@ pub fn sandbox_command(
         ("VED_GATEWAY", gateway_base.into()),
         ("VED_NO_KEYCHAIN", "1".into()),
         ("VED_MANAGED_SETTINGS", "/opt/ved/policy.json".into()),
+        ("GIT_CONFIG_SYSTEM", "/opt/ved/gitconfig".into()),
     ];
+    if let Some(port) = egress_port {
+        // Everything https goes through the allowlist proxy, which knows whose session it is.
+        let proxy = format!("http://ved:{token}@127.0.0.1:{port}");
+        for k in [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
+            envs.push((k, proxy.clone()));
+        }
+        for k in ["NO_PROXY", "no_proxy"] {
+            envs.push((k, "127.0.0.1,localhost".into()));
+        }
+    }
     // Certificate files named by these must be visible inside: they are mounted read-only.
     let mut cert_files: Vec<String> = vec![];
     for k in &sb.pass_env {
@@ -767,6 +826,7 @@ pub fn sandbox_command(
             }
             ro(&mut a, &ved_bin.to_string_lossy(), "/opt/ved/ved");
             ro(&mut a, &policy.to_string_lossy(), "/opt/ved/policy.json");
+            ro(&mut a, &gitconfig.to_string_lossy(), "/opt/ved/gitconfig");
             a.extend([
                 "--bind".into(),
                 dirs.work.to_string_lossy().to_string(),
@@ -816,6 +876,7 @@ pub fn sandbox_command(
                     "HOME" => dirs.home.to_string_lossy().to_string(),
                     "VED_HOME" => dirs.home.join(".ved").to_string_lossy().to_string(),
                     "VED_MANAGED_SETTINGS" => policy.to_string_lossy().to_string(),
+                    "GIT_CONFIG_SYSTEM" => gitconfig.to_string_lossy().to_string(),
                     _ => v.clone(),
                 };
                 c.env(k, v);
@@ -845,7 +906,11 @@ pub fn cgroup_setup() -> Option<PathBuf> {
         base
     };
     std::fs::write(base.join("cgroup.subtree_control"), "+memory +pids +cpu").ok()?;
-    Some(base)
+    // All sandboxes live under one group, so a firewall rule can match them together.
+    let sb = base.join("sandboxes");
+    std::fs::create_dir_all(&sb).ok()?;
+    std::fs::write(sb.join("cgroup.subtree_control"), "+memory +pids +cpu").ok()?;
+    Some(sb)
 }
 
 fn user_cgroup(base: &Path, user: i64, sb: &SandboxCfg) -> Result<PathBuf> {

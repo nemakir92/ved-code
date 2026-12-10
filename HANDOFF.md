@@ -7,7 +7,7 @@ https://nemakir92.github.io/ved-code/).
 
 ## Where things stand
 
-- **Current release: v0.11.0** (tag `v0.11.0` on `main`). Ved was called **Venus Code** up to
+- **Current release: v0.11.0** on `main` (tag `v0.11.0`). The AWS/cloud work is on the **`cloud` branch**, released as `cloud-v0.12.1` (pre-release); `main` is untouched by it. Ved was called **Venus Code** up to
   v0.9.0; v0.10.0 renamed everything (clean break, no settings migration). Everything listed in `CHANGELOG.md` is shipped.
 - Repository: https://github.com/nemakir92/ved-code (public). Owner: `nemakir92`.
 - CI, Release and Docs workflows are green; GitHub Pages is on (source: GitHub Actions).
@@ -31,6 +31,7 @@ https://nemakir92.github.io/ved-code/).
 | 0.10.0 | Renamed from Venus Code to Ved (command `ved`, repo `nemakir92/ved-code`) |
 | 0.10.1 | Monitoring page renamed to Ved Ops (`ved ops`, `VED_OPS_TOKEN`) |
 | 0.11.0 | Ved Server: multi-user web app, per-person sandboxes, key gateway, budgets, admin page (`ved server`) |
+| 0.12.0 (`cloud` branch) | Ved Server on AWS (`deploy/aws`), single sign-on, `ved login --server`, Git proxy, internet allowlist, idle stop |
 | 0.9.0 | Monitoring (now Ved Ops): `ved ops` web page, privacy-safe usage log, team view, richer audit/OTel records |
 
 ### Deliberately deferred
@@ -130,7 +131,7 @@ cargo deny check                                               # advisories need
   `commands`, `sandbox`, `secrets`); `config` + `managed`; `session`, `checkpoint`, `compaction`;
   `team`, `worktree`; `hooks`, `extensions`, `mcp`, `lsp`, `checks`; `reasoning`; `audit` (audit log, usage log, OpenTelemetry).
 - `crates/ved-cli` (bin `ved`): `main`, `session` (slash commands), `tui/`, `term`, `serve`,
-  `daemon`, `cloud`, `eval`, `ops` (+ `ops_page/`, the embedded web page), `server/` (Ved Server: `db`, `crypto`, `gateway`, `runner`, `web`; pages in `server_page/`, reusing `editors/vscode/media/chat.js`), `login`,
+  `daemon`, `cloud`, `eval`, `ops` (+ `ops_page/`, the embedded web page), `server/` (Ved Server: `db`, `crypto`, `gateway`, `runner`, `web`, `sso`, `git`, `egress`; AWS deployment in `deploy/aws`; pages in `server_page/`, reusing `editors/vscode/media/chat.js`), `login`,
   `update`, `clipboard`, `tracker`.
 - Rules that hold everywhere: the core never prints (everything is an `AgentEvent`); every tool
   call goes through the permission engine; provider adapters contain no harness logic; project

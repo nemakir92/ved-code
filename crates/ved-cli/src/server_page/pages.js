@@ -15,8 +15,32 @@
     return d;
   }
 
+  // Where to go after signing in: a path on this site only.
+  function nextPath() {
+    const n = new URLSearchParams(location.search).get("next") || "/app";
+    return n.startsWith("/") && !n.startsWith("//") && !n.includes("\\") ? n : "/app";
+  }
+
   const login = $("login");
   if (login) {
+    fetch("/api/auth/methods", { credentials: "same-origin" })
+      .then((r) => r.json())
+      .then((m) => {
+        if (m.sso) {
+          const a = $("sso");
+          a.textContent = m.sso.label;
+          a.href = "/auth/sso?next=" + encodeURIComponent(nextPath());
+          a.hidden = false;
+          $("intro").textContent = "Use your company account.";
+          if (!m.password) login.hidden = true;
+          else if (m.password_admins_only) {
+            // Break-glass only: tucked away under a disclosure.
+            $("pwbox").hidden = false;
+            $("pwbox").append(login);
+          }
+        }
+      })
+      .catch(() => {});
     login.addEventListener("submit", async (e) => {
       e.preventDefault();
       $("err").textContent = "";
@@ -24,7 +48,7 @@
       btn.disabled = true;
       try {
         await post("/api/login", { username: $("username").value.trim(), password: $("password").value });
-        location.href = "/app";
+        location.href = nextPath();
       } catch (x) {
         $("err").textContent = x.message;
         $("password").select();
@@ -69,5 +93,29 @@
         btn.disabled = false;
       }
     });
+  }
+
+  const cli = $("cliapprove");
+  if (cli) {
+    const code = (new URLSearchParams(location.search).get("code") || "").toUpperCase();
+    fetch("/api/cli/info?code=" + encodeURIComponent(code), { credentials: "same-origin" })
+      .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+      .then(({ ok, d }) => {
+        if (!ok) { $("title").textContent = "Code not valid"; $("sub").textContent = d.error || ""; return; }
+        $("sub").textContent = "A terminal (" + d.name + ") is asking to use Ved as you.";
+        $("code").textContent = d.code;
+        $("ask").hidden = false;
+      });
+    const answer = async (allow) => {
+      $("err").textContent = "";
+      try {
+        await post("/api/cli/approve", { code, allow });
+        $("ask").hidden = true;
+        $("title").textContent = allow ? "Terminal allowed" : "Terminal denied";
+        $("sub").textContent = allow ? "Go back to your terminal; it finishes signing in by itself." : "Nothing was allowed.";
+      } catch (x) { $("err").textContent = x.message; }
+    };
+    $("allow").addEventListener("click", () => answer(true));
+    $("deny").addEventListener("click", () => answer(false));
   }
 })();

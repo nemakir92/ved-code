@@ -150,3 +150,7 @@ iframe.ops { width: 100%; height: calc(100vh - 160px); border: 1px solid var(--l
 td input.budget { width: 120px; }
 .bars div { min-height: 0; }
 .pick button > span:first-child { flex: none; width: 46%; overflow-wrap: anywhere; }
+.btn.sso { display: block; text-align: center; text-decoration: none; margin-top: 18px; padding: 10px 14px; }
+#pwbox { margin-top: 18px; }
+#pwbox summary { cursor: pointer; font-size: 13px; }
+.cli-code { font-family: var(--vscode-editor-font-family); font-size: 26px; letter-spacing: .12em; text-align: center; background: var(--bg3); border-radius: 8px; padding: 10px; }

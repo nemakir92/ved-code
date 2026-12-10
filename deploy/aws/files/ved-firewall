@@ -1,0 +1,33 @@
+#!/bin/bash
+# Ved Server: firewall for sandboxes. Run by systemd as root once the server is ready
+# (ExecStartPost=+). Programs in people's sandboxes (the "sandboxes" group of the service) may
+# only reach this machine: the server's gateway and Git proxy, the internet-allowlist proxy,
+# DNS and their own local servers. Everything else (the internet directly, the VPC, the cloud
+# metadata service) is refused, so the allowlist can't be bypassed.
+set -euo pipefail
+PORT=${1:-8080}
+EGRESS=${2:-3128}
+CG="system.slice/ved-server.service/sandboxes"
+rm -f /run/ved-server/egress-enforced
+if [ ! -d "/sys/fs/cgroup/$CG" ]; then
+  echo "ved-firewall: /sys/fs/cgroup/$CG is missing (no delegated cgroup?); the internet allowlist is not enforced" >&2
+  exit 0
+fi
+nft -f - <<EOF
+table inet ved_sandboxes
+delete table inet ved_sandboxes
+table inet ved_sandboxes {
+  chain output {
+    type filter hook output priority filter; policy accept;
+    socket cgroupv2 level 3 "$CG" jump sandbox
+  }
+  chain sandbox {
+    oifname "lo" accept
+    ct state established,related accept
+    counter reject
+  }
+}
+EOF
+install -d -m 755 /run/ved-server
+touch /run/ved-server/egress-enforced
+echo "ved-firewall: sandboxes can reach only this machine (ports $PORT and $EGRESS for the server)"

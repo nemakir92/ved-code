@@ -291,7 +291,7 @@ pub fn status() -> Result<i32> {
     let (active, _) = Settings::provider_and_model(&settings.model);
     println!("{BOLD}API keys{RESET}  {DIM}(environment variables win over stored keys){RESET}");
     for (name, cfg) in &settings.providers {
-        let state = credentials::resolve(name, cfg.api_key_env.as_deref());
+        let state = credentials::resolve_cfg(name, cfg);
         if !ved_core::providers::key_required(name, cfg)
             && cfg.api_key_env.is_none()
             && state.is_none()
@@ -320,5 +320,206 @@ pub fn status() -> Result<i32> {
         "{DIM}stored keys: OS keychain, or {}{RESET}",
         credentials::file_path().display()
     );
+    Ok(0)
+}
+
+// ───────────────────────── Ved Server (`ved login --server`) ─────────────────────────
+
+/// The stored credential holding a terminal's Ved Server token.
+pub const SERVER_CREDENTIAL: &str = "ved-server";
+
+fn settings_path() -> std::path::PathBuf {
+    config::ved_home().join("settings.json")
+}
+
+fn read_settings_json() -> Result<serde_json::Value> {
+    let p = settings_path();
+    let v: serde_json::Value = std::fs::read_to_string(&p)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !v.is_object() {
+        bail!(
+            "{} is not a JSON object; fix or remove it first",
+            p.display()
+        );
+    }
+    Ok(v)
+}
+
+fn write_settings_json(v: &serde_json::Value) -> Result<()> {
+    let p = settings_path();
+    std::fs::create_dir_all(config::ved_home())?;
+    let tmp = p.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(v)? + "\n")?;
+    std::fs::rename(&tmp, &p)?;
+    Ok(())
+}
+
+fn hostname() -> String {
+    let mut buf = [0u8; 256];
+    // SAFETY: the buffer is valid for its whole length.
+    #[cfg(unix)]
+    if unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) } == 0 {
+        let n = buf.iter().position(|b| *b == 0).unwrap_or(0);
+        if n > 0 {
+            return String::from_utf8_lossy(&buf[..n]).to_string();
+        }
+    }
+    std::env::var("HOSTNAME").unwrap_or_else(|_| "this computer".into())
+}
+
+/// Sign this terminal in to a Ved Server: approve it in the browser, then model calls go
+/// through the server (the company's keys, your budget). Your own stored keys are untouched.
+pub async fn server_login(url: &str) -> Result<i32> {
+    let url = url.trim().trim_end_matches('/').to_string();
+    let local = url.starts_with("http://127.0.0.1") || url.starts_with("http://localhost");
+    if !url.starts_with("https://") && !local {
+        bail!("the server address must start with https://");
+    }
+    let client = ved_core::net::client_builder()?
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let user = std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_default();
+    let name = if user.is_empty() {
+        hostname()
+    } else {
+        format!("{user} on {}", hostname())
+    };
+    let r = client
+        .post(format!("{url}/api/cli/start"))
+        .header("x-ved", "1")
+        .json(&serde_json::json!({"name": name}))
+        .send()
+        .await
+        .with_context(|| format!("reaching {url} (is the server running?)"))?;
+    if !r.status().is_success() {
+        bail!("{url} answered {}: is it a Ved Server?", r.status());
+    }
+    let s: serde_json::Value = r.json().await?;
+    let (code, poll, link) = (
+        s["code"].as_str().unwrap_or(""),
+        s["poll"].as_str().unwrap_or("").to_string(),
+        s["url"].as_str().unwrap_or(""),
+    );
+    eprintln!(
+        "Open this link in a browser where you're signed in to Ved, and allow this terminal:\n"
+    );
+    eprintln!("  {BOLD}{link}{RESET}\n");
+    eprintln!("The page should show the code {BOLD}{CYAN}{code}{RESET}. Waiting…");
+    crate::ops::open_browser(link);
+    let deadline = std::time::Instant::now() + Duration::from_secs(600);
+    let ok = loop {
+        if std::time::Instant::now() > deadline {
+            bail!("timed out waiting for approval; run the command again");
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let Ok(r) = client
+            .post(format!("{url}/api/cli/poll"))
+            .header("x-ved", "1")
+            .json(&serde_json::json!({"poll": poll}))
+            .send()
+            .await
+        else {
+            continue;
+        };
+        let v: serde_json::Value = r.json().await.unwrap_or_default();
+        match v["status"].as_str() {
+            Some("ok") => break v,
+            Some("denied") => bail!("the request was denied in the browser"),
+            Some("expired") => bail!("the code expired; run the command again"),
+            _ => {}
+        }
+    };
+    let token = ok["token"].as_str().unwrap_or("");
+    credentials::save(SERVER_CREDENTIAL, token)?;
+
+    // Point the server's providers at its gateway; keep what they replace, to restore on logout.
+    let mut v = read_settings_json()?;
+    let mut replaced = v["server"]["replaced"].clone();
+    if !replaced.is_object() {
+        replaced = serde_json::json!({});
+    }
+    if !v["providers"].is_object() {
+        v["providers"] = serde_json::json!({});
+    }
+    let mut names = vec![];
+    for p in ok["providers"].as_array().into_iter().flatten() {
+        let Some(n) = p["name"].as_str() else {
+            continue;
+        };
+        let prev = &v["providers"][n];
+        let ours = prev["credential"] == SERVER_CREDENTIAL;
+        if !prev.is_null() && !ours && replaced.get(n).is_none() {
+            replaced[n] = prev.clone();
+        }
+        let mut e = serde_json::json!({
+            "kind": p["kind"], "base_url": format!("{url}/gw/{n}"), "credential": SERVER_CREDENTIAL,
+        });
+        if let Some(f) = p["max_tokens_field"].as_str() {
+            e["max_tokens_field"] = serde_json::json!(f);
+        }
+        if p["send_reasoning"].as_bool() == Some(true) {
+            e["send_reasoning"] = serde_json::json!(true);
+        }
+        v["providers"][n] = e;
+        names.push(n.to_string());
+    }
+    if let Some(dm) = ok["default_model"].as_str() {
+        let current = v["model"].as_str().unwrap_or("").to_string();
+        let (prov, _) = Settings::provider_and_model(&current);
+        if current.is_empty() || !names.contains(&prov) {
+            v["model"] = serde_json::json!(dm);
+        }
+    }
+    v["server"] = serde_json::json!({"url": url, "user": ok["user"], "replaced": replaced});
+    write_settings_json(&v)?;
+    let days = ok["expires_in"].as_i64().unwrap_or(0) / 86400;
+    eprintln!(
+        "{GREEN}✓{RESET} signed in to {url} as {BOLD}{}{RESET}. Model calls from this computer now go through the server ({}). Valid {days} days; `ved logout --server` signs out.",
+        ok["user"].as_str().unwrap_or(""),
+        names.join(", ")
+    );
+    Ok(0)
+}
+
+/// Sign this terminal out of its Ved Server and restore the provider settings it replaced.
+pub async fn server_logout() -> Result<i32> {
+    let mut v = read_settings_json()?;
+    let url = v["server"]["url"].as_str().map(String::from);
+    if let (Some(url), Some((token, _))) = (&url, credentials::stored(SERVER_CREDENTIAL)) {
+        // Revoke the token on the server too (best effort: it may be stopped).
+        if let Ok(c) = ved_core::net::client_builder()
+            .and_then(|b| Ok(b.timeout(Duration::from_secs(10)).build()?))
+        {
+            let _ = c
+                .post(format!("{url}/api/cli/logout"))
+                .header("x-ved", "1")
+                .bearer_auth(&token)
+                .send()
+                .await;
+        }
+    }
+    let replaced = v["server"]["replaced"].clone();
+    if let Some(p) = v["providers"].as_object_mut() {
+        p.retain(|_, e| e["credential"] != SERVER_CREDENTIAL);
+        if let Some(r) = replaced.as_object() {
+            for (k, e) in r {
+                p.insert(k.clone(), e.clone());
+            }
+        }
+    }
+    if let Some(o) = v.as_object_mut() {
+        o.remove("server");
+    }
+    write_settings_json(&v)?;
+    let had = credentials::delete(SERVER_CREDENTIAL)?;
+    match (url, had) {
+        (Some(u), _) => eprintln!("signed out of {u}; your own provider settings are back"),
+        (None, true) => eprintln!("removed the stored server sign-in"),
+        (None, false) => eprintln!("this terminal is not signed in to a Ved Server"),
+    }
     Ok(0)
 }

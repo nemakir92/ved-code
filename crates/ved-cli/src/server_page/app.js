@@ -417,17 +417,52 @@
         h("p", { class: "muted" }, "Your organisation provides the API keys. " +
           (b.limit_usd != null ? "This month: $" + b.spent_usd.toFixed(2) + " of $" + b.limit_usd.toFixed(2) + "." : "This month: $" + (b.spent_usd || 0).toFixed(2) + ".")));
     }
+    // Git: each person's own token per host, used by the server's Git proxy.
+    const gitBox = h("div", {}, h("p", { class: "muted note" }, "Loading…"));
+    parts.push(h("h3", {}, "Git"), h("p", { class: "muted note" },
+      "Connect your own account so Ved can clone and push with your access. Tokens stay on the server; the agent never sees them."), gitBox);
+    api("GET", "/api/me/git").then((r) => {
+      put(gitBox, r.hosts.map((g) => {
+        const input = h("input", { type: "password", autocomplete: "off", placeholder: g.connected ? "replace token" : "personal access token", "aria-label": g.host + " token" });
+        const msg = h("span", { class: "err" });
+        const save = h("button", { class: "btn small", onclick: async () => {
+          msg.textContent = "";
+          try { const x = await api("PUT", "/api/me/git/" + encodeURIComponent(g.host), { token: input.value }); toast("Connected " + g.host + " " + x.hint); settings(); } catch (e) { msg.textContent = e.message; }
+        } }, g.connected ? "Replace" : "Connect");
+        const del = g.connected ? h("button", { class: "btn ghost small", onclick: async () => { await api("DELETE", "/api/me/git/" + encodeURIComponent(g.host)); settings(); } }, "Disconnect") : null;
+        const help = g.kind === "github"
+          ? "Fine-grained token with Contents: read and write"
+          : "Token with read_repository and write_repository";
+        return h("div", { class: "note" },
+          h("div", { class: "row" }, h("b", {}, g.host), g.connected ? h("span", { class: "tag on" }, g.connected) : h("span", { class: "muted" }, "not connected")),
+          h("div", { class: "row" }, input, save, del), h("div", { class: "muted note-inline" }, help), msg);
+      }));
+    }).catch((e) => put(gitBox, h("p", { class: "err" }, e.message)));
+
+    // Terminals signed in with `ved login --server`.
+    const termBox = h("div", {});
+    parts.push(h("h3", {}, "Terminal"), termBox);
+    api("GET", "/api/me/terminals").then((r) => {
+      put(termBox,
+        h("p", { class: "muted note" }, "To use Ved in a terminal on your computer with the company's models, run:"),
+        h("p", {}, h("code", {}, r.command)),
+        r.terminals.length ? r.terminals.map((t) => h("div", { class: "row note" },
+          h("span", {}, t.name), h("span", { class: "muted note-inline" }, "last used " + (t.last_used ? ago(t.last_used) + " ago" : "never")),
+          h("button", { class: "btn ghost small", onclick: async () => { await api("DELETE", "/api/me/terminals/" + t.id); settings(); } }, "Revoke"))) : null);
+    }).catch(() => {});
+
     const cur = h("input", { type: "password", autocomplete: "current-password" });
     const nw = h("input", { type: "password", autocomplete: "new-password", minlength: "10" });
     const msg = h("div", { class: "err", role: "alert" });
-    parts.push(h("h3", {}, "Change password"),
+    if (me.has_password) parts.push(h("h3", {}, "Change password"),
       h("div", { class: "grid2" }, h("label", {}, "Current password", cur), h("label", {}, "New password (10+ characters)", nw)),
       msg,
       h("div", { class: "row" },
         h("button", { class: "btn small", onclick: async () => {
           msg.textContent = "";
           try { await api("PUT", "/api/me/password", { current: cur.value, new: nw.value }); toast("Password changed"); closeDialog(); } catch (e) { msg.textContent = e.message; }
-        } }, "Change password")),
+        } }, "Change password")));
+    parts.push(
       h("h3", {}, "Session"),
       h("div", { class: "row" },
         h("button", { class: "btn ghost small", onclick: async () => { await api("POST", "/api/logout", {}); location.href = "/login"; } }, "Sign out"),

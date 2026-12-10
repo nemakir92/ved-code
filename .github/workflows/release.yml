@@ -1,9 +1,12 @@
 # Builds prebuilt binaries for the curl installer and publishes them on every version tag.
 #   git tag v0.1.0 && git push origin v0.1.0
+# The `cloud` branch (Ved Server on AWS) releases as cloud-vX.Y.Z: published as pre-releases, so
+# the installer, `ved update` and Homebrew keep following main's releases.
+#   git tag cloud-v0.12.0 && git push origin cloud-v0.12.0
 name: Release
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "cloud-v*"]
   workflow_dispatch:
 
 permissions:
@@ -98,10 +101,11 @@ jobs:
           subject-path: dist/*.tar.gz
           sbom-path: dist/ved-code-${{ github.ref_name }}.cdx.json
       - name: Homebrew formula
+        if: "!startsWith(github.ref_name, 'cloud-')"
         run: |
           python3 packaging/homebrew/render.py "${GITHUB_REF_NAME#v}" dist > dist/ved.rb
       - name: Update the Homebrew tap
-        if: env.HOMEBREW_TAP_TOKEN != ''
+        if: env.HOMEBREW_TAP_TOKEN != '' && !startsWith(github.ref_name, 'cloud-')
         env:
           TAP: ${{ vars.HOMEBREW_TAP || format('{0}/homebrew-tap', github.repository_owner) }}
         run: |
@@ -120,3 +124,5 @@ jobs:
             dist/ved.rb
             install.sh
           generate_release_notes: true
+          prerelease: ${{ startsWith(github.ref_name, 'cloud-') }}
+          make_latest: ${{ startsWith(github.ref_name, 'cloud-') && 'false' || 'true' }}

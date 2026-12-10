@@ -58,7 +58,7 @@ pub fn build(settings: &Settings, spec: &str) -> Result<(Arc<dyn Provider>, Stri
             anyhow!("unknown provider '{pname}'. Configure it under \"providers\" in settings.json")
         })?
         .clone();
-    let api_key = match crate::credentials::resolve(&pname, cfg.api_key_env.as_deref()) {
+    let api_key = match crate::credentials::resolve_cfg(&pname, &cfg) {
         Some((k, _)) => Some(k),
         None if cfg.kind == ProviderKind::Mock => None,
         None if key_required(&pname, &cfg) => {

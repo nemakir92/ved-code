@@ -344,19 +344,17 @@ impl Session {
             .settings
             .providers
             .get(&pname)
-            .map(
-                |p| match ved_core::credentials::resolve(&pname, p.api_key_env.as_deref()) {
-                    Some((k, src)) => format!(
-                        "{} {DIM}(from {}){RESET}",
-                        ved_core::credentials::mask(&k),
-                        src.label()
-                    ),
-                    None if ved_core::providers::key_required(&pname, p) => {
-                        format!("{RED}missing{RESET} — run `ved login {pname}`")
-                    }
-                    None => "not needed".into(),
-                },
-            )
+            .map(|p| match ved_core::credentials::resolve_cfg(&pname, p) {
+                Some((k, src)) => format!(
+                    "{} {DIM}(from {}){RESET}",
+                    ved_core::credentials::mask(&k),
+                    src.label()
+                ),
+                None if ved_core::providers::key_required(&pname, p) => {
+                    format!("{RED}missing{RESET} — run `ved login {pname}`")
+                }
+                None => "not needed".into(),
+            })
             .unwrap_or_default();
         let sandbox = if self.skip_sandbox {
             format!("{RED}off{RESET}")
