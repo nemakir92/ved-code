@@ -69,7 +69,7 @@ if [ -z "$BASE" ]; then
   if [ "$VERSION" = latest ]; then
     BASE="https://github.com/${REPO}/releases/latest/download"
   else
-    case "$VERSION" in v*) ;; *) VERSION="v$VERSION" ;; esac
+    case "$VERSION" in v*|cloud-v*) ;; *) VERSION="v$VERSION" ;; esac
     BASE="https://github.com/${REPO}/releases/download/${VERSION}"
   fi
 fi

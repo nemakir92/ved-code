@@ -112,9 +112,20 @@ removed in Google are locked out of Ved too.
 While it's stopped, the address shows a "Ved is offline" page that opens Ved by itself once
 you start it. Workspaces, settings and conversations are kept on the disk.
 
-People who prefer a terminal can run `ved login --server <address>` on their own computer
-(Settings in the web app shows the exact command); their Ved then uses the company's models
-through the server, within their budget.
+People who prefer a terminal (Linux, macOS or WSL) can use Ved on their own computer:
+
+```bash
+# install the cloud build (cloud-v releases are not "latest", so name it)
+curl -fsSL https://raw.githubusercontent.com/nemakir92/ved-code/cloud/install.sh | sh -s -- --version cloud-v0.12.1
+ved login --server <address>      # shows a code; approve it in the browser
+cd ~/code/some-repo && ved        # their own files, the company's models
+ved logout --server               # when they're done with this computer
+```
+
+Their Ved then uses the company's models through the server, within their budget. The code
+and commands run on their computer, not in the server's sandbox; only what Ved sends to the
+model passes through the server. Settings → Terminal lists their signed-in computers and can
+sign one out; removing someone (`./ved-aws remove-user`) signs out all of theirs.
 
 ## Changing things
 
@@ -151,6 +162,81 @@ Settings in the admin page (keys, budgets, models, allowlist, policy) don't need
 * **Terraform state contains secrets** (the master key, the Google client secret). Keep
   `terraform.tfstate` private and backed up, or move it to an encrypted S3 backend.
 
+## Shutting down
+
+### For a while: stop the server (everything is kept)
+
+```bash
+./ved-aws down          # bring it back with ./ved-aws up
+```
+
+You stop paying for the machine, but not for what's waiting for it: the workspace disk (about
+$45 a month for 500 GB), the fixed IP address (about $4), the web firewall (about $7, if
+`enable_waf`) and the secrets (about $1), roughly **$55–60 a month**. Workspaces, settings,
+accounts and the address all stay the same.
+
+### For good: delete everything (cost goes to $0)
+
+This deletes the server, the workspace disk, the backups, the sign-in accounts and all saved
+work, and there is no undo. Coming back later is `terraform apply` again (10–15 minutes), with
+a **new address**: add your model keys and your people again, and laptops run
+`ved login --server <new address>` again. Keep this `deploy/aws` folder (with
+`terraform.tfvars`); it's all you need.
+
+Run this from `deploy/aws`:
+
+```bash
+# 1. Stop the server
+./ved-aws down
+
+# 2. Turn off delete protection: in terraform.tfvars set (or add)
+#      protect_instance = false
+terraform apply
+
+# 3. Note the IDs you need after the destroy
+B=$(terraform output -raw backups_bucket)
+REGION=$(terraform output -raw region)
+TAG=${B%-backups}
+VOL=$(terraform state show -no-color aws_ebs_volume.data | sed -n 's/^ *id *= *"\(vol-[^"]*\)"/\1/p')
+
+# 4. Empty the backups bucket (it keeps old versions, so `aws s3 rm` isn't enough).
+#    An error saying there's nothing to delete is fine.
+aws s3api delete-objects --bucket "$B" --delete "$(aws s3api list-object-versions --bucket "$B" \
+  --query '{Objects: [Versions,DeleteMarkers][][].{Key:Key,VersionId:VersionId}}' --output json)"
+
+# 5. Delete everything Terraform created (type "yes"; the server and CloudFront take minutes)
+terraform destroy
+
+# 6. Delete the disk snapshots, which Terraform leaves behind: the nightly ones and the final
+#    one taken when the disk was deleted
+for s in $(aws ec2 describe-snapshots --region "$REGION" --owner-ids self \
+    --filters Name=tag:VedBackup,Values="$TAG" --query 'Snapshots[].SnapshotId' --output text) \
+  $(aws ec2 describe-snapshots --region "$REGION" --owner-ids self \
+    --filters Name=volume-id,Values="$VOL" --query 'Snapshots[].SnapshotId' --output text); do
+  aws ec2 delete-snapshot --region "$REGION" --snapshot-id "$s" && echo "deleted $s"
+done
+```
+
+The secrets wait 7 days before AWS removes them for good. A day or two later, **AWS Console →
+Billing → Bills** should show no new Ved charges.
+
+**If `terraform destroy` stopped halfway** with "may not be terminated … disableApiTermination"
+or a user-pool deletion-protection error, step 2 was skipped. Don't run `terraform apply` now
+(it would rebuild what was already deleted); turn the protection off directly and destroy again.
+The server ID is in the error message; the user pool ID is the `id` line of
+`terraform state show aws_cognito_user_pool.ved`:
+
+```bash
+aws ec2 modify-instance-attribute --region ap-south-1 \
+  --instance-id i-XXXXXXXXXXXXXXXXX --no-disable-api-termination
+aws cognito-idp update-user-pool --region ap-south-1 \
+  --user-pool-id ap-south-1_XXXXXXXXX --deletion-protection INACTIVE
+```
+
+Then do steps 3 to 6 above (step 3 reads the IDs from what Terraform still has, so run it
+before the destroy). Set `protect_instance = false` in `terraform.tfvars`
+before you deploy again if you expect to delete it again later.
+
 ## When something goes wrong
 
 * `./ved-aws status` says the machine runs but Ved doesn't answer: `./ved-aws logs`, or
@@ -159,5 +245,4 @@ Settings in the admin page (keys, budgets, models, allowlist, policy) don't need
 * No temporary-password email: check spam, or `./ved-aws add-user` again (it says if the
   account exists); with Google sign-in, check the two URIs in the Google OAuth client.
 * "Not enforced" under Internet access: `journalctl -u ved-server | grep ved-firewall`.
-* Remove everything: set `protect_instance = false`, `terraform apply`, then
-  `terraform destroy` (the data disk leaves a final snapshot; the backup bucket is kept).
+* Remove everything: see [Shutting down](#shutting-down).

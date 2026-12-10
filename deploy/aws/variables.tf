@@ -11,8 +11,14 @@ variable "region" {
 }
 
 variable "company_domain" {
-  description = "Your company's email domain, e.g. yourcompany.com. Only addresses in it can sign in."
+  description = "Your company's email domain, e.g. yourcompany.com. Only addresses in it (plus admin_email's and extra_domains) can sign in."
   type        = string
+}
+
+variable "extra_domains" {
+  description = "More email domains allowed to sign in, e.g. [\"gmail.com\"] for contractors. With signin = \"cognito\" only people you add can sign in anyway; this only checks their address."
+  type        = list(string)
+  default     = []
 }
 
 variable "admin_email" {

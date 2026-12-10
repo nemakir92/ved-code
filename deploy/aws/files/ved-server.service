@@ -23,12 +23,13 @@ StandardError=inherit
 Delegate=yes
 LimitNOFILE=65536
 TasksMax=infinity
-# Hardening that still lets bubblewrap build sandboxes (no RestrictNamespaces= / PrivateUsers=).
+# Hardening that still lets bubblewrap build sandboxes. Leave out RestrictNamespaces=,
+# PrivateUsers= and ProtectKernelTunables= / ProcSubset= / ProtectProc=: they stop sandboxes
+# from mounting their own /proc.
 ProtectSystem=strict
 ReadWritePaths=/var/lib/ved-server /var/log/ved-server
 ProtectHome=yes
 PrivateTmp=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
 UMask=0077
 

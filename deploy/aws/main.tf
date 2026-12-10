@@ -19,6 +19,8 @@ locals {
   data_dir  = "/var/lib/ved-server"
   param     = "/${var.name}/server-config"
   public_url = "https://${aws_cloudfront_distribution.ved.domain_name}"
+  # Who may sign in: the company domain, the admin's own domain, and any extras.
+  allowed_domains = distinct([for d in concat([var.company_domain, split("@", var.admin_email)[1]], var.extra_domains) : lower(trimspace(d)) if trimspace(d) != ""])
 }
 
 # ───────────────────────────── network ─────────────────────────────
@@ -150,7 +152,7 @@ resource "aws_ssm_parameter" "config" {
         issuer            = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.ved.id}"
         client_id         = aws_cognito_user_pool_client.ved.id
         client_secret_env = "VED_SSO_CLIENT_SECRET"
-        allowed_domains   = [var.company_domain]
+        allowed_domains   = local.allowed_domains
         require_hd        = local.google && var.require_hd
         admins            = [var.admin_email]
         auto_create       = true
@@ -366,7 +368,7 @@ resource "aws_iam_role_policy_attachment" "dlm" {
 }
 
 resource "aws_dlm_lifecycle_policy" "data" {
-  description        = "Ved workspaces: daily snapshots"
+  description        = "Ved workspaces - daily snapshots"
   execution_role_arn = aws_iam_role.dlm.arn
   state              = "ENABLED"
   policy_details {
