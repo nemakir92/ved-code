@@ -2,6 +2,7 @@
 
 company_domain = "yourcompany.com"
 admin_email    = "you@yourcompany.com"
+# extra_domains = ["gmail.com"]   # more email domains allowed to sign in (admin_email's is always allowed)
 
 # Sign-in: "cognito" (accounts you add with `ved-aws add-user`) or "google" (Google Workspace).
 signin = "cognito"
