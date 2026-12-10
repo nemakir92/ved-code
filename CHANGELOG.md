@@ -3,6 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.13.0
+**Ved is now V-max.** A clean break, like the rename from Venus Code: nothing is migrated.
+- The command is `vmax` (`vmax login --server`, `vmax server`, `vmax ops`, …); the home folder
+  is `~/.vmax`, project files are `.vmax/` and `VMAX.md`, variables are `VMAX_*`, the server
+  helper is `vmax-aws`, and the repository is `nemakir92/vmax`.
+- V-max still keeps the agent away from `~/.ved`, which may hold your old API keys, and the
+  installer points out an old `ved` command. See "Coming from Ved" in the README.
+- The AWS deployment now runs regular `vX.Y.Z` releases (`vmax_release_tag_prefix = "v"`).
+- `vmax-aws` no longer needs `jq`; the packaged systemd unit no longer blocks sandboxes from
+  mounting `/proc`; AWS docs cover terminals and shutting down.
+
 ## 0.12.1 (cloud branch)
 - AWS sign-in is now a choice: `signin = "cognito"` (the default: accounts you add with
   `ved-aws add-user`, strong passwords, an authenticator app for everyone) or `"google"`

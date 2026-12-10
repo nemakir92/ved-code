@@ -1,12 +1,12 @@
-# `ved serve` protocol (version 1)
+# `vmax serve` protocol (version 1)
 
-`ved serve` is the app server that editor extensions, desktop and web front-ends use. It speaks
+`vmax serve` is the app server that editor extensions, desktop and web front-ends use. It speaks
 JSON-RPC 2.0.
 
 | Transport | How |
 |---|---|
-| stdio | `ved serve --stdio`: one JSON message per line on stdin / stdout. Logs go to stderr. Used by the VS Code extension. |
-| WebSocket | `ved serve [--port N]` listens on `127.0.0.1` only. The URL and a random token are written to `~/.ved/serve.json` (mode 0600). Connect with `ws://127.0.0.1:PORT/?token=TOKEN`, or send the subprotocol `ved.TOKEN`. Requests with an `Origin` header are refused unless that origin was allowed with `--allow-origin` (this stops web pages from driving your agent). |
+| stdio | `vmax serve --stdio`: one JSON message per line on stdin / stdout. Logs go to stderr. Used by the VS Code extension. |
+| WebSocket | `vmax serve [--port N]` listens on `127.0.0.1` only. The URL and a random token are written to `~/.vmax/serve.json` (mode 0600). Connect with `ws://127.0.0.1:PORT/?token=TOKEN`, or send the subprotocol `vmax.TOKEN`. Requests with an `Origin` header are refused unless that origin was allowed with `--allow-origin` (this stops web pages from driving your agent). |
 
 The server never prompts on a terminal. Anything that needs a person (tool approvals, plan
 review, confirmations) is sent to the client as a notification with a `requestId`, and the client
@@ -31,7 +31,7 @@ answers with the matching `…/respond` request.
 | `confirm/respond` | `{requestId, yes}` | `{ok}` |
 | `shutdown` | | Closes every session and ends the connection. |
 
-`projectSettingsUntrusted: true` means the project's `.ved/settings.json` (hooks, MCP servers,
+`projectSettingsUntrusted: true` means the project's `.vmax/settings.json` (hooks, MCP servers,
 allow rules, checks) is being ignored. Show the user, and re-create the session with
 `trustProject: true` if they agree.
 
@@ -58,10 +58,10 @@ allow rules, checks) is being ignored. Show the user, and re-create the session 
 → {"jsonrpc":"2.0","id":3,"method":"approval/respond","params":{"requestId":"r12…","decision":"once"}}
 ```
 
-## Through Ved Server
+## Through V-max Server
 
-[Ved Server](server.md) relays this protocol from the browser to each person's sandboxed
-`ved serve` over a WebSocket at `/ws` (signed-in cookie, same-site Origin). Differences:
+[V-max Server](server.md) relays this protocol from the browser to each person's sandboxed
+`vmax serve` over a WebSocket at `/ws` (signed-in cookie, same-site Origin). Differences:
 
 * `session/create`, `session/list` and `commands/list` take `project` (a folder name inside the
   person's workspace, or empty for the workspace itself) instead of `cwd`; the server sets `cwd`.

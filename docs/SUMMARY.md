@@ -2,21 +2,21 @@
 
 [Introduction](introduction.md)
 
-# Using Ved
+# Using V-max
 
 - [Getting started](getting-started.md)
 - [Configuration reference](configuration.md)
 - [Reasoning and thinking](reasoning.md)
-- [Ved Ops](ops.md)
+- [V-max Ops](ops.md)
 
 # Teams and organisations
 
-- [Ved Server: Ved for your team in the browser](server.md)
-- [Ved Server on AWS](aws.md)
+- [V-max Server: V-max for your team in the browser](server.md)
+- [V-max Server on AWS](aws.md)
 - [Administration: policy, audit, telemetry](admin.md)
 - [Security model](SECURITY.md)
 
-# Building on Ved
+# Building on V-max
 
-- [`ved serve` protocol](PROTOCOL.md)
+- [`vmax serve` protocol](PROTOCOL.md)
 - [Roadmap and capability status](ROADMAP.md)

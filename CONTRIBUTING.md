@@ -1,4 +1,4 @@
-# Contributing to Ved
+# Contributing to V-max
 
 Thanks for helping! Bug reports, docs fixes, new tools and provider adapters are all welcome.
 
@@ -14,7 +14,7 @@ You need Rust (stable), Python 3, git and, on Linux, `bubblewrap` and `ripgrep`.
 ```bash
 cargo build
 cargo test                                          # unit tests
-python3 -m unittest discover python/tests -v        # end-to-end tests against target/debug/ved
+python3 -m unittest discover python/tests -v        # end-to-end tests against target/debug/vmax
 cargo fmt --all --check && cargo clippy --all-targets
 cargo deny check                                    # licences, advisories, sources
 ```
@@ -32,10 +32,10 @@ cd editors/vscode && npm ci && npm run compile && npm test && npm run package
 
 | Path | What |
 |---|---|
-| `crates/ved-core` | the agent runtime: loop, providers, tools, permissions, sandbox, MCP, teams |
-| `crates/ved-cli` | the `ved` binary: TUI, classic REPL, headless, serve, daemon, eval, cloud |
-| `python/ved_sdk` | Python SDK and the Harbor (Terminal-Bench) adapter |
-| `editors/vscode` | VS Code extension (talks to `ved serve --stdio`) |
+| `crates/vmax-core` | the agent runtime: loop, providers, tools, permissions, sandbox, MCP, teams |
+| `crates/vmax-cli` | the `vmax` binary: TUI, classic REPL, headless, serve, daemon, eval, cloud |
+| `python/vmax_sdk` | Python SDK and the Harbor (Terminal-Bench) adapter |
+| `editors/vscode` | VS Code extension (talks to `vmax serve --stdio`) |
 | `docs/` | user and admin docs, protocol, security model, roadmap (published as the docs site) |
 
 ## Guidelines

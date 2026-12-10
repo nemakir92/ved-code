@@ -1,6 +1,6 @@
 # Code of conduct
 
-We want Ved to be a welcoming project for everyone. We follow the
+We want V-max to be a welcoming project for everyone. We follow the
 [Contributor Covenant, version 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).
 
 In short: be kind and constructive, assume good intent, welcome newcomers, and keep criticism

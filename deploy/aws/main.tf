@@ -1,4 +1,4 @@
-# Ved Server on AWS: one EC2 instance (stopped when nobody uses it) behind CloudFront, with
+# V-max Server on AWS: one EC2 instance (stopped when nobody uses it) behind CloudFront, with
 # Cognito sign-in through Google Workspace, secrets in Secrets Manager, daily backups and alarms.
 
 data "aws_availability_zones" "available" {
@@ -16,39 +16,39 @@ locals {
   az        = data.aws_availability_zones.available.names[0]
   arch      = can(regex("^[a-z]+[0-9]+g", var.instance_type)) ? "arm64" : "amd64"
   target    = local.arch == "arm64" ? "aarch64-unknown-linux-musl" : "x86_64-unknown-linux-musl"
-  data_dir  = "/var/lib/ved-server"
+  data_dir  = "/var/lib/vmax-server"
   param     = "/${var.name}/server-config"
-  public_url = "https://${aws_cloudfront_distribution.ved.domain_name}"
+  public_url = "https://${aws_cloudfront_distribution.vmax.domain_name}"
   # Who may sign in: the company domain, the admin's own domain, and any extras.
   allowed_domains = distinct([for d in concat([var.company_domain, split("@", var.admin_email)[1]], var.extra_domains) : lower(trimspace(d)) if trimspace(d) != ""])
 }
 
 # ───────────────────────────── network ─────────────────────────────
 
-resource "aws_vpc" "ved" {
+resource "aws_vpc" "vmax" {
   cidr_block           = "10.42.0.0/16"
   enable_dns_support   = true
   enable_dns_hostnames = true
   tags                 = { Name = local.id }
 }
 
-resource "aws_internet_gateway" "ved" {
-  vpc_id = aws_vpc.ved.id
+resource "aws_internet_gateway" "vmax" {
+  vpc_id = aws_vpc.vmax.id
   tags   = { Name = local.id }
 }
 
 resource "aws_subnet" "public" {
-  vpc_id            = aws_vpc.ved.id
+  vpc_id            = aws_vpc.vmax.id
   cidr_block        = "10.42.1.0/24"
   availability_zone = local.az
   tags              = { Name = "${local.id}-public" }
 }
 
 resource "aws_route_table" "public" {
-  vpc_id = aws_vpc.ved.id
+  vpc_id = aws_vpc.vmax.id
   route {
     cidr_block = "0.0.0.0/0"
-    gateway_id = aws_internet_gateway.ved.id
+    gateway_id = aws_internet_gateway.vmax.id
   }
   tags = { Name = local.id }
 }
@@ -58,19 +58,19 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# Only CloudFront can reach the server (and it adds a secret header Ved checks). No SSH: use
-# AWS Systems Manager Session Manager (`ved-aws shell`).
+# Only CloudFront can reach the server (and it adds a secret header V-max checks). No SSH: use
+# AWS Systems Manager Session Manager (`vmax-aws shell`).
 data "aws_ec2_managed_prefix_list" "cloudfront" {
   name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
-resource "aws_security_group" "ved" {
+resource "aws_security_group" "vmax" {
   name        = local.id
-  description = "Ved Server: HTTP from CloudFront only"
-  vpc_id      = aws_vpc.ved.id
+  description = "V-max Server: HTTP from CloudFront only"
+  vpc_id      = aws_vpc.vmax.id
 
   ingress {
-    description     = "CloudFront to Ved"
+    description     = "CloudFront to V-max"
     from_port       = 8080
     to_port         = 8080
     protocol        = "tcp"
@@ -102,31 +102,31 @@ resource "random_password" "start_key" {
   special = false
 }
 
-resource "aws_secretsmanager_secret" "ved" {
+resource "aws_secretsmanager_secret" "vmax" {
   name                    = "${local.id}/server"
-  description             = "Ved Server: master key (encrypts stored API keys), CloudFront origin secret, sign-in client secret"
+  description             = "V-max Server: master key (encrypts stored API keys), CloudFront origin secret, sign-in client secret"
   recovery_window_in_days = 7
 }
 
-resource "aws_secretsmanager_secret_version" "ved" {
-  secret_id = aws_secretsmanager_secret.ved.id
+resource "aws_secretsmanager_secret_version" "vmax" {
+  secret_id = aws_secretsmanager_secret.vmax.id
   secret_string = jsonencode({
     master_key        = random_bytes.master_key.base64
     origin_secret     = random_password.origin_secret.result
-    sso_client_secret = aws_cognito_user_pool_client.ved.client_secret
+    sso_client_secret = aws_cognito_user_pool_client.vmax.client_secret
   })
 }
 
 # Non-secret server settings, merged into server.json each time the server starts. Change them
-# here, `terraform apply`, then `ved-aws restart`.
+# here, `terraform apply`, then `vmax-aws restart`.
 resource "aws_ssm_parameter" "config" {
   name = local.param
   type = "String"
   tier = "Standard"
   value = jsonencode({
-    version    = var.ved_version
-    tag_prefix = var.ved_release_tag_prefix
-    repo       = var.ved_release_repo
+    version    = var.vmax_version
+    tag_prefix = var.vmax_release_tag_prefix
+    repo       = var.vmax_release_repo
     target     = local.target
     disk_gb    = var.disk_per_person_gb
     public_url = local.public_url
@@ -147,11 +147,11 @@ resource "aws_ssm_parameter" "config" {
         min_uptime_minutes = 15
         command            = ["systemctl", "poweroff"]
       } : null
-      origin_secret = { header = "X-Origin-Verify", value_env = "VED_ORIGIN_SECRET" }
+      origin_secret = { header = "X-Origin-Verify", value_env = "VMAX_ORIGIN_SECRET" }
       sso = {
-        issuer            = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.ved.id}"
-        client_id         = aws_cognito_user_pool_client.ved.id
-        client_secret_env = "VED_SSO_CLIENT_SECRET"
+        issuer            = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.vmax.id}"
+        client_id         = aws_cognito_user_pool_client.vmax.id
+        client_secret_env = "VMAX_SSO_CLIENT_SECRET"
         allowed_domains   = local.allowed_domains
         require_hd        = local.google && var.require_hd
         admins            = [var.admin_email]
@@ -194,7 +194,7 @@ resource "aws_iam_role_policy_attachment" "cloudwatch" {
 data "aws_iam_policy_document" "server" {
   statement {
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [aws_secretsmanager_secret.ved.arn]
+    resources = [aws_secretsmanager_secret.vmax.arn]
   }
   statement {
     actions   = ["ssm:GetParameter"]
@@ -229,7 +229,7 @@ resource "aws_instance" "server" {
   ami                                  = data.aws_ami.ubuntu.id
   instance_type                        = var.instance_type
   subnet_id                            = aws_subnet.public.id
-  vpc_security_group_ids               = [aws_security_group.ved.id]
+  vpc_security_group_ids               = [aws_security_group.vmax.id]
   iam_instance_profile                 = aws_iam_instance_profile.server.name
   associate_public_ip_address          = true # online from the first second (the fixed IP comes right after)
   instance_initiated_shutdown_behavior = "stop" # powering off from inside keeps the disks
@@ -249,27 +249,27 @@ resource "aws_instance" "server" {
 
   user_data = templatefile("${path.module}/files/user-data.sh.tftpl", {
     region         = var.region
-    secret_id      = aws_secretsmanager_secret.ved.id
+    secret_id      = aws_secretsmanager_secret.vmax.id
     param          = local.param
     data_dir       = local.data_dir
     volume_id      = replace(aws_ebs_volume.data.id, "-", "")
     backup_bucket  = aws_s3_bucket.backups.bucket
     log_group      = aws_cloudwatch_log_group.server.name
     extra_packages = join(" ", var.extra_packages)
-    firewall       = file("${path.module}/files/ved-firewall")
-    prepare        = file("${path.module}/files/ved-prepare")
-    quotas         = file("${path.module}/files/ved-quotas")
-    unit           = file("${path.module}/files/ved-server.service")
+    firewall       = file("${path.module}/files/vmax-firewall")
+    prepare        = file("${path.module}/files/vmax-prepare")
+    quotas         = file("${path.module}/files/vmax-quotas")
+    unit           = file("${path.module}/files/vmax-server.service")
   })
 
   tags = { Name = local.id }
 
   # The first boot reads these.
-  depends_on = [aws_ssm_parameter.config, aws_secretsmanager_secret_version.ved]
+  depends_on = [aws_ssm_parameter.config, aws_secretsmanager_secret_version.vmax]
 
   lifecycle {
     # New Ubuntu images and edited boot scripts must not replace a running server; updates go
-    # through `ved_version` (see docs/aws.md).
+    # through `vmax_version` (see docs/aws.md).
     ignore_changes = [ami, user_data]
   }
 }
@@ -280,7 +280,7 @@ resource "aws_ebs_volume" "data" {
   type              = "gp3"
   encrypted         = true
   final_snapshot    = true
-  tags              = { Name = "${local.id}-data", VedBackup = local.id }
+  tags              = { Name = "${local.id}-data", VmaxBackup = local.id }
 }
 
 resource "aws_volume_attachment" "data" {
@@ -368,12 +368,12 @@ resource "aws_iam_role_policy_attachment" "dlm" {
 }
 
 resource "aws_dlm_lifecycle_policy" "data" {
-  description        = "Ved workspaces - daily snapshots"
+  description        = "V-max workspaces - daily snapshots"
   execution_role_arn = aws_iam_role.dlm.arn
   state              = "ENABLED"
   policy_details {
     resource_types = ["VOLUME"]
-    target_tags    = { VedBackup = local.id }
+    target_tags    = { VmaxBackup = local.id }
     schedule {
       name      = "daily"
       copy_tags = true

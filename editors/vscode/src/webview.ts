@@ -15,7 +15,7 @@ export function chatHtml(cspSource: string, nonce: string, scriptUri: string, st
   <section id="empty">
     <img src="${logoUri}" alt="" width="56" height="56">
     <h2>What can I help with?</h2>
-    <p>Ved reads your code, runs commands in a sandbox and asks before it changes anything.</p>
+    <p>V-max reads your code, runs commands in a sandbox and asks before it changes anything.</p>
     <div class="examples">
       <button class="ex">Explain how this project is structured</button>
       <button class="ex">Find and fix the failing tests</button>
@@ -28,8 +28,8 @@ export function chatHtml(cspSource: string, nonce: string, scriptUri: string, st
 <footer>
   <div id="popup" role="listbox" hidden></div>
   <div id="box">
-    <div id="ctx" hidden><button id="ctxToggle" title="Share the active file / selection with Ved"></button></div>
-    <textarea id="input" rows="1" placeholder="Ask Ved to edit, explain or build…"></textarea>
+    <div id="ctx" hidden><button id="ctxToggle" title="Share the active file / selection with V-max"></button></div>
+    <textarea id="input" rows="1" placeholder="Ask V-max to edit, explain or build…"></textarea>
     <div id="tools">
       <button id="mode" class="pill" title="Permission mode (Shift+Tab)"></button>
       <button id="at" class="icon" title="Attach a file (@)">@</button>

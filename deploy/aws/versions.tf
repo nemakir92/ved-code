@@ -20,7 +20,7 @@ provider "aws" {
   region = var.region
   default_tags {
     tags = {
-      Project   = "ved"
+      Project   = "vmax"
       ManagedBy = "terraform"
     }
   }
@@ -32,7 +32,7 @@ provider "aws" {
   region = "us-east-1"
   default_tags {
     tags = {
-      Project   = "ved"
+      Project   = "vmax"
       ManagedBy = "terraform"
     }
   }

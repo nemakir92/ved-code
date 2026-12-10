@@ -1,4 +1,4 @@
-// JSON-RPC client for `ved serve --stdio`: one JSON message per line in each direction.
+// JSON-RPC client for `vmax serve --stdio`: one JSON message per line in each direction.
 // Kept free of the vscode API so it can be tested with plain Node.
 
 import { ChildProcessWithoutNullStreams, spawn } from "child_process";
@@ -9,7 +9,7 @@ export interface Notification {
   params: any;
 }
 
-export class VedRpc extends EventEmitter {
+export class VmaxRpc extends EventEmitter {
   private proc: ChildProcessWithoutNullStreams | undefined;
   private nextId = 1;
   private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
@@ -26,7 +26,7 @@ export class VedRpc extends EventEmitter {
     this.proc.stderr.setEncoding("utf8");
     this.proc.stderr.on("data", (s: string) => this.emit("log", s));
     this.proc.on("error", (e) => this.fail(e));
-    this.proc.on("exit", (code) => this.fail(new Error(`ved serve exited (${code ?? "signal"})`)));
+    this.proc.on("exit", (code) => this.fail(new Error(`vmax serve exited (${code ?? "signal"})`)));
   }
 
   get running(): boolean {
@@ -68,7 +68,7 @@ export class VedRpc extends EventEmitter {
   }
 
   call<T = any>(method: string, params: any = {}): Promise<T> {
-    if (!this.proc) return Promise.reject(new Error("ved serve is not running"));
+    if (!this.proc) return Promise.reject(new Error("vmax serve is not running"));
     const id = this.nextId++;
     const p = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve, reject }));
     this.proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");

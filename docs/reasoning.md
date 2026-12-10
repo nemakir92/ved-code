@@ -1,6 +1,6 @@
 # Reasoning and thinking
 
-Reasoning models can think before they answer. Ved gives you one set of controls for every
+Reasoning models can think before they answer. V-max gives you one set of controls for every
 provider, shows the model's reasoning while it works, and (for Claude) sends that reasoning back
 with later requests so the model keeps its train of thought across tool calls.
 
@@ -10,10 +10,10 @@ Effort sets how much the model thinks. Choose it per session or for all sessions
 
 | Where | How |
 |---|---|
-| One run | `ved --effort high` (also with `-p`) |
+| One run | `vmax --effort high` (also with `-p`) |
 | During a session | `/effort high`, `/effort default` to go back to the model's own default |
-| VS Code | the `✻` pill next to the model, or **Ved: Set Reasoning Effort** |
-| All sessions | `"reasoning": {"effort": "high"}` in `~/.ved/settings.json` |
+| VS Code | the `✻` pill next to the model, or **V-max: Set Reasoning Effort** |
+| All sessions | `"reasoning": {"effort": "high"}` in `~/.vmax/settings.json` |
 | One request | write **ultrathink** anywhere in the prompt for maximum effort on that request |
 
 Levels: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`. When nothing is set, the
@@ -33,14 +33,14 @@ thought to open it.
 
 ## How each provider is asked
 
-| Provider | What Ved sends |
+| Provider | What V-max sends |
 |---|---|
 | Claude 4.6 and later (Opus, Sonnet, Haiku 5.x, Fable, Mythos) | adaptive thinking (`thinking.type: "adaptive"`) with `output_config.effort`; `display: "summarized"` to show thinking, `"omitted"` when hidden |
 | Older Claude (3.x, 4, 4.1, 4.5) | manual thinking with `budget_tokens` (low 2k, medium 8k, high 16k, xhigh 32k, max about 56k, raising `max_tokens` when needed), only when you set an effort or `/think on` |
 | OpenAI and OpenAI-compatible servers | `reasoning_effort` |
 | OpenRouter | `reasoning.effort` (and `reasoning.exclude` when thinking is hidden) |
 
-With no effort set, Ved sends no thinking parameters to non-Claude models served through an
+With no effort set, V-max sends no thinking parameters to non-Claude models served through an
 Anthropic-compatible gateway, because such models may reject them.
 
 Claude only accepts `low`, `medium`, `high`, `xhigh` and `max`, so `minimal` is sent as `low`.
@@ -73,7 +73,7 @@ their reasoning sent back with their tool calls. Turn that on for the provider w
 | `thinking` | `auto` (the model decides), `on` or `off` |
 | `show` | show the model's reasoning |
 | `budget_tokens` | exact budget for older Claude models (overrides the effort mapping) |
-| `claude_style` | `adaptive` or `budget`, if Ved picks the wrong request style for a Claude model or gateway alias |
+| `claude_style` | `adaptive` or `budget`, if V-max picks the wrong request style for a Claude model or gateway alias |
 | `keywords` | whether "ultrathink" in a prompt raises that request to `max` |
 
 `/cost` shows how many output tokens went to reasoning. Thinking tokens are billed as output

@@ -56,7 +56,7 @@
         "matcher": "Bash",
         "hooks": [
           {
-            "command": "examples/project/.ved/hooks/vet-command.sh"
+            "command": "examples/project/.vmax/hooks/vet-command.sh"
           }
         ]
       }
@@ -66,7 +66,7 @@
         "matcher": "Write|Edit",
         "hooks": [
           {
-            "command": "examples/project/.ved/hooks/format.sh",
+            "command": "examples/project/.vmax/hooks/format.sh",
             "timeout_secs": 30
           }
         ]
@@ -76,7 +76,7 @@
       {
         "hooks": [
           {
-            "command": "examples/project/.ved/hooks/require-tests.sh",
+            "command": "examples/project/.vmax/hooks/require-tests.sh",
             "timeout_secs": 300
           }
         ]

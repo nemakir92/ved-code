@@ -4,7 +4,7 @@ company_domain = "yourcompany.com"
 admin_email    = "you@yourcompany.com"
 # extra_domains = ["gmail.com"]   # more email domains allowed to sign in (admin_email's is always allowed)
 
-# Sign-in: "cognito" (accounts you add with `ved-aws add-user`) or "google" (Google Workspace).
+# Sign-in: "cognito" (accounts you add with `vmax-aws add-user`) or "google" (Google Workspace).
 signin = "cognito"
 # mfa  = "ON"        # authenticator app for everyone ("OPTIONAL" or "OFF" to relax)
 
@@ -19,5 +19,5 @@ signin = "cognito"
 # disk_per_person_gb = 20
 # idle_stop_minutes  = 30             # 0 = never stop by itself
 # monthly_budget_usd = 200            # AWS bill alert (model API costs are separate)
-# ved_version        = "0.12.1"
+# vmax_version       = "0.13.0"
 # extra_packages     = ["golang-go", "openjdk-21-jdk-headless"]

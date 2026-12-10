@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/ved-core", "crates/ved-cli"]
+members = ["crates/vmax-core", "crates/vmax-cli"]
 
 [workspace.package]
-version = "0.12.1"
+version = "0.13.0"
 edition = "2021"
 license = "MIT"
 

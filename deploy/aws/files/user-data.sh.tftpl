@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ved Server: first boot of the EC2 instance (cloud-init). Log: /var/log/cloud-init-output.log
+# V-max Server: first boot of the EC2 instance (cloud-init). Log: /var/log/cloud-init-output.log
 set -euxo pipefail
 export DEBIAN_FRONTEND=noninteractive
 DATA='${data_dir}'
@@ -31,18 +31,18 @@ fi
 DEV=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume_id}
 for i in $(seq 1 120); do [ -e "$DEV" ] && break; sleep 5; done
 [ -e "$DEV" ]
-blkid "$DEV" || mkfs.xfs -L ved-data "$DEV"
+blkid "$DEV" || mkfs.xfs -L vmax-data "$DEV"
 mkdir -p "$DATA"
-grep -q 'LABEL=ved-data' /etc/fstab || echo "LABEL=ved-data $DATA xfs defaults,noatime,prjquota,nofail 0 2" >> /etc/fstab
+grep -q 'LABEL=vmax-data' /etc/fstab || echo "LABEL=vmax-data $DATA xfs defaults,noatime,prjquota,nofail 0 2" >> /etc/fstab
 mount -a
-id ved >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin ved
-chown ved:ved "$DATA"
+id vmax >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin vmax
+chown vmax:vmax "$DATA"
 chmod 700 "$DATA"
-install -d -o ved -g ved -m 750 /var/log/ved-server
+install -d -o vmax -g vmax -m 750 /var/log/vmax-server
 
 # ── settings for the helper scripts ──
-install -d -m 755 /etc/ved-server /usr/local/lib/ved
-cat > /etc/ved-server/aws.env <<EOF
+install -d -m 755 /etc/vmax-server /usr/local/lib/vmax
+cat > /etc/vmax-server/aws.env <<EOF
 REGION=${region}
 SECRET_ID=${secret_id}
 PARAM=${param}
@@ -50,33 +50,33 @@ DATA=${data_dir}
 BACKUP_BUCKET=${backup_bucket}
 EOF
 
-cat > /usr/local/lib/ved/ved-prepare <<'EOF_VED_PREPARE'
+cat > /usr/local/lib/vmax/vmax-prepare <<'EOF_VMAX_PREPARE'
 ${prepare}
-EOF_VED_PREPARE
-cat > /usr/local/lib/ved/ved-firewall <<'EOF_VED_FIREWALL'
+EOF_VMAX_PREPARE
+cat > /usr/local/lib/vmax/vmax-firewall <<'EOF_VMAX_FIREWALL'
 ${firewall}
-EOF_VED_FIREWALL
-cat > /usr/local/lib/ved/ved-quotas <<'EOF_VED_QUOTAS'
+EOF_VMAX_FIREWALL
+cat > /usr/local/lib/vmax/vmax-quotas <<'EOF_VMAX_QUOTAS'
 ${quotas}
-EOF_VED_QUOTAS
-chmod 755 /usr/local/lib/ved/ved-prepare /usr/local/lib/ved/ved-firewall /usr/local/lib/ved/ved-quotas
+EOF_VMAX_QUOTAS
+chmod 755 /usr/local/lib/vmax/vmax-prepare /usr/local/lib/vmax/vmax-firewall /usr/local/lib/vmax/vmax-quotas
 
-cat > /usr/local/lib/ved/ved-backup <<'EOF'
+cat > /usr/local/lib/vmax/vmax-backup <<'EOF'
 #!/bin/bash
 # Copies the newest daily database backup to S3.
 set -euo pipefail
-. /etc/ved-server/aws.env
-f=$(ls -1 "$DATA"/backups/ved-*.db 2>/dev/null | tail -1)
+. /etc/vmax-server/aws.env
+f=$(ls -1 "$DATA"/backups/vmax-*.db 2>/dev/null | tail -1)
 [ -n "$f" ] || exit 0
 /usr/local/bin/aws s3 cp --region "$REGION" --only-show-errors "$f" "s3://$BACKUP_BUCKET/db/$(basename "$f")"
 EOF
-chmod 755 /usr/local/lib/ved/ved-backup
+chmod 755 /usr/local/lib/vmax/vmax-backup
 
-# Ved Server may power the machine off (idle stop, the admin page's Stop button); on EC2 that
+# V-max Server may power the machine off (idle stop, the admin page's Stop button); on EC2 that
 # stops the instance and keeps its disks.
-cat > /etc/polkit-1/rules.d/50-ved-server.rules <<'EOF'
+cat > /etc/polkit-1/rules.d/50-vmax-server.rules <<'EOF'
 polkit.addRule(function(action, subject) {
-  if (subject.user == "ved" &&
+  if (subject.user == "vmax" &&
       (action.id == "org.freedesktop.login1.power-off" ||
        action.id == "org.freedesktop.login1.power-off-multiple-sessions" ||
        action.id == "org.freedesktop.login1.power-off-ignore-inhibit")) {
@@ -86,31 +86,31 @@ polkit.addRule(function(action, subject) {
 EOF
 
 # ── services ──
-cat > /etc/systemd/system/ved-server.service <<'EOF_VED_UNIT'
+cat > /etc/systemd/system/vmax-server.service <<'EOF_VMAX_UNIT'
 ${unit}
-EOF_VED_UNIT
+EOF_VMAX_UNIT
 
-cat > /etc/systemd/system/ved-prepare.service <<'EOF'
+cat > /etc/systemd/system/vmax-prepare.service <<'EOF'
 [Unit]
-Description=Ved Server: secrets, settings and version
+Description=V-max Server: secrets, settings and version
 After=network-online.target
 Wants=network-online.target
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/ved/ved-prepare
+ExecStart=/usr/local/lib/vmax/vmax-prepare
 TimeoutStartSec=900
 EOF
 
-cat > /etc/systemd/system/ved-quotas.service <<'EOF'
+cat > /etc/systemd/system/vmax-quotas.service <<'EOF'
 [Unit]
-Description=Ved Server: per-person disk limits
+Description=V-max Server: per-person disk limits
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/ved/ved-quotas
+ExecStart=/usr/local/lib/vmax/vmax-quotas
 EOF
-cat > /etc/systemd/system/ved-quotas.timer <<'EOF'
+cat > /etc/systemd/system/vmax-quotas.timer <<'EOF'
 [Unit]
-Description=Ved Server: per-person disk limits
+Description=V-max Server: per-person disk limits
 [Timer]
 OnBootSec=2min
 OnUnitActiveSec=2min
@@ -118,16 +118,16 @@ OnUnitActiveSec=2min
 WantedBy=timers.target
 EOF
 
-cat > /etc/systemd/system/ved-backup.service <<'EOF'
+cat > /etc/systemd/system/vmax-backup.service <<'EOF'
 [Unit]
-Description=Ved Server: database backup to S3
+Description=V-max Server: database backup to S3
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/ved/ved-backup
+ExecStart=/usr/local/lib/vmax/vmax-backup
 EOF
-cat > /etc/systemd/system/ved-backup.timer <<'EOF'
+cat > /etc/systemd/system/vmax-backup.timer <<'EOF'
 [Unit]
-Description=Ved Server: database backup to S3
+Description=V-max Server: database backup to S3
 [Timer]
 OnBootSec=30min
 OnUnitActiveSec=6h
@@ -136,8 +136,8 @@ Persistent=true
 WantedBy=timers.target
 EOF
 
-cat > /etc/logrotate.d/ved-server <<'EOF'
-/var/log/ved-server/*.log {
+cat > /etc/logrotate.d/vmax-server <<'EOF'
+/var/log/vmax-server/*.log {
   weekly
   rotate 8
   compress
@@ -148,7 +148,7 @@ cat > /etc/logrotate.d/ved-server <<'EOF'
 EOF
 
 # ── CloudWatch: memory and disk numbers, and the server log ──
-cat > /opt/aws/amazon-cloudwatch-agent/etc/ved.json <<'EOF'
+cat > /opt/aws/amazon-cloudwatch-agent/etc/vmax.json <<'EOF'
 {
   "agent": { "metrics_collection_interval": 60 },
   "metrics": {
@@ -162,7 +162,7 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/ved.json <<'EOF'
     "logs_collected": {
       "files": {
         "collect_list": [
-          { "file_path": "/var/log/ved-server/server.log", "log_group_name": "${log_group}", "log_stream_name": "{instance_id}" }
+          { "file_path": "/var/log/vmax-server/server.log", "log_group_name": "${log_group}", "log_stream_name": "{instance_id}" }
         ]
       }
     }
@@ -170,9 +170,9 @@ cat > /opt/aws/amazon-cloudwatch-agent/etc/ved.json <<'EOF'
 }
 EOF
 /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
-  -c file:/opt/aws/amazon-cloudwatch-agent/etc/ved.json
+  -c file:/opt/aws/amazon-cloudwatch-agent/etc/vmax.json
 
 systemctl daemon-reload
-systemctl enable --now ved-quotas.timer ved-backup.timer
-systemctl enable ved-server.service
-systemctl start ved-server.service
+systemctl enable --now vmax-quotas.timer vmax-backup.timer
+systemctl enable vmax-server.service
+systemctl start vmax-server.service

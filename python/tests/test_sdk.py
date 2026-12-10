@@ -1,10 +1,10 @@
-"""SDK tests against the scripted mock provider. Run: VED_BIN=target/debug/ved python3 -m unittest discover python/tests"""
+"""SDK tests against the scripted mock provider. Run: VMAX_BIN=target/debug/vmax python3 -m unittest discover python/tests"""
 import json, os, subprocess, sys, tempfile, unittest, asyncio
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from ved_sdk import VedOptions, query, run_sync  # noqa: E402
+from vmax_sdk import VmaxOptions, query, run_sync  # noqa: E402
 
-BIN = os.environ.get("VED_BIN", os.path.join(os.path.dirname(__file__), "..", "..", "target", "debug", "ved"))
+BIN = os.environ.get("VMAX_BIN", os.path.join(os.path.dirname(__file__), "..", "..", "target", "debug", "vmax"))
 
 
 class SdkTest(unittest.TestCase):
@@ -28,8 +28,8 @@ class SdkTest(unittest.TestCase):
         with open(os.path.join(self.repo, rel)) as f:
             return f.read()
     def opts(self, **kw):
-        return VedOptions(model="mock/m", cwd=self.repo, binary=BIN,
-                             env={"VED_HOME": os.path.join(self.tmp, "home"), "VED_MOCK_SCRIPT": self.script}, **kw)
+        return VmaxOptions(model="mock/m", cwd=self.repo, binary=BIN,
+                             env={"VMAX_HOME": os.path.join(self.tmp, "home"), "VMAX_MOCK_SCRIPT": self.script}, **kw)
 
     def test_run_sync_edits_file(self):
         r = run_sync("change greeting", self.opts(permission_mode="accept-edits"))

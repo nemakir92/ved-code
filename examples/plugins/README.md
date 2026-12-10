@@ -1,2 +1,2 @@
-Install a plugin by copying its folder to `~/.ved/plugins/<name>/` (create a `DISABLED` file inside to switch it off).
+Install a plugin by copying its folder to `~/.vmax/plugins/<name>/` (create a `DISABLED` file inside to switch it off).
 A plugin may contain `skills/`, `commands/`, `agents/`, `hooks.json` and `mcp.json`. Its commands and skills are namespaced as `<plugin>:<name>`.

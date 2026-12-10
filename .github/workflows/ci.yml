@@ -4,8 +4,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      VED_NO_KEYCHAIN: "1"
-      VED_NO_UPDATE_CHECK: "1"
+      VMAX_NO_KEYCHAIN: "1"
+      VMAX_NO_UPDATE_CHECK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

@@ -1,8 +1,7 @@
 # Builds prebuilt binaries for the curl installer and publishes them on every version tag.
 #   git tag v0.1.0 && git push origin v0.1.0
-# The `cloud` branch (Ved Server on AWS) releases as cloud-vX.Y.Z: published as pre-releases, so
-# the installer, `ved update` and Homebrew keep following main's releases.
-#   git tag cloud-v0.12.0 && git push origin cloud-v0.12.0
+# cloud-vX.Y.Z tags (the AWS work before it joined main) still build, as pre-releases that the
+# installer, `vmax update` and Homebrew don't follow.
 name: Release
 on:
   push:
@@ -37,25 +36,25 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.cross }}" = "true" ]; then
-            cross build --release --locked --target ${{ matrix.target }} -p ved-code
+            cross build --release --locked --target ${{ matrix.target }} -p vmax
           else
-            cargo build --release --locked --target ${{ matrix.target }} -p ved-code
+            cargo build --release --locked --target ${{ matrix.target }} -p vmax
           fi
       - name: Smoke test
         if: "!matrix.cross"
-        run: ./target/${{ matrix.target }}/release/ved --version
+        run: ./target/${{ matrix.target }}/release/vmax --version
       - name: Package
         shell: bash
         run: |
-          name=ved-${{ matrix.target }}
+          name=vmax-${{ matrix.target }}
           mkdir -p dist/$name
-          cp target/${{ matrix.target }}/release/ved LICENSE README.md dist/$name/
+          cp target/${{ matrix.target }}/release/vmax LICENSE README.md dist/$name/
           tar -C dist -czf dist/$name.tar.gz $name
           cd dist
           if command -v sha256sum >/dev/null; then sha256sum $name.tar.gz > $name.tar.gz.sha256; else shasum -a 256 $name.tar.gz > $name.tar.gz.sha256; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: ved-${{ matrix.target }}
+          name: vmax-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.sha256
@@ -78,15 +77,15 @@ jobs:
       - name: VS Code extension
         run: |
           cd editors/vscode && npm ci --no-audit --no-fund && npm run compile
-          npx vsce package --no-dependencies -o ../../dist/ved-code-vscode.vsix
-          cd ../../dist && sha256sum ved-code-vscode.vsix > ved-code-vscode.vsix.sha256
+          npx vsce package --no-dependencies -o ../../dist/vmax-vscode.vsix
+          cd ../../dist && sha256sum vmax-vscode.vsix > vmax-vscode.vsix.sha256
       - uses: dtolnay/rust-toolchain@stable
       - name: SBOM (CycloneDX)
         run: |
           cargo install cargo-cyclonedx --locked
           cargo cyclonedx --format json --spec-version 1.5 --target all
-          cp crates/ved-cli/ved-code.cdx.json dist/ved-code-${GITHUB_REF_NAME}.cdx.json
-          cd dist && sha256sum ved-code-${GITHUB_REF_NAME}.cdx.json > ved-code-${GITHUB_REF_NAME}.cdx.json.sha256
+          cp crates/vmax-cli/vmax.cdx.json dist/vmax-${GITHUB_REF_NAME}.cdx.json
+          cd dist && sha256sum vmax-${GITHUB_REF_NAME}.cdx.json > vmax-${GITHUB_REF_NAME}.cdx.json.sha256
       - name: Combined checksums
         run: cd dist && cat *.sha256 > SHA256SUMS && ls -la
       - name: Build provenance attestation
@@ -99,20 +98,20 @@ jobs:
         uses: actions/attest-sbom@v2
         with:
           subject-path: dist/*.tar.gz
-          sbom-path: dist/ved-code-${{ github.ref_name }}.cdx.json
+          sbom-path: dist/vmax-${{ github.ref_name }}.cdx.json
       - name: Homebrew formula
         if: "!startsWith(github.ref_name, 'cloud-')"
         run: |
-          python3 packaging/homebrew/render.py "${GITHUB_REF_NAME#v}" dist > dist/ved.rb
+          python3 packaging/homebrew/render.py "${GITHUB_REF_NAME#v}" dist > dist/vmax.rb
       - name: Update the Homebrew tap
         if: env.HOMEBREW_TAP_TOKEN != '' && !startsWith(github.ref_name, 'cloud-')
         env:
           TAP: ${{ vars.HOMEBREW_TAP || format('{0}/homebrew-tap', github.repository_owner) }}
         run: |
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${TAP}.git" tap
-          mkdir -p tap/Formula && cp dist/ved.rb tap/Formula/ved.rb
-          cd tap && git config user.name "ved-release" && git config user.email "release@users.noreply.github.com"
-          git add Formula/ved.rb && git commit -m "ved ${GITHUB_REF_NAME}" && git push
+          mkdir -p tap/Formula && cp dist/vmax.rb tap/Formula/vmax.rb
+          cd tap && git config user.name "vmax-release" && git config user.email "release@users.noreply.github.com"
+          git add Formula/vmax.rb && git commit -m "vmax ${GITHUB_REF_NAME}" && git push
       - uses: softprops/action-gh-release@v2
         with:
           files: |
@@ -121,7 +120,7 @@ jobs:
             dist/*.cdx.json
             dist/*.sha256
             dist/SHA256SUMS
-            dist/ved.rb
+            dist/vmax.rb
             install.sh
           generate_release_notes: true
           prerelease: ${{ startsWith(github.ref_name, 'cloud-') }}

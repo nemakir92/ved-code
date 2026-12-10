@@ -1,4 +1,4 @@
-"""Pretty-print `ved --output-format stream-json` events (debug helper)."""
+"""Pretty-print `vmax --output-format stream-json` events (debug helper)."""
 import json, sys
 for line in sys.stdin:
     try:

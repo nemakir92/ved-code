@@ -1,4 +1,4 @@
-"""Minimal WebSocket + HTTP client (standard library only) for Ved Server tests."""
+"""Minimal WebSocket + HTTP client (standard library only) for V-max Server tests."""
 import base64
 import http.client
 import json
@@ -15,7 +15,7 @@ class Http:
 
     def req(self, method, path, body=None, headers=None, raw=False):
         c = http.client.HTTPConnection(self.host, self.port, timeout=30)
-        h = {"x-ved": "1"}
+        h = {"x-vmax": "1"}
         if body is not None:
             h["content-type"] = "application/json"
         if self.cookie:
@@ -25,7 +25,7 @@ class Http:
         r = c.getresponse()
         data = r.read()
         sc = r.getheader("set-cookie")
-        if sc and sc.startswith("ved_sid="):
+        if sc and sc.startswith("vmax_sid="):
             self.cookie = sc.split(";")[0]
         hdrs = {k.lower(): v for k, v in r.getheaders()}
         c.close()

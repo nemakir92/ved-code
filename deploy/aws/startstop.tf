@@ -1,5 +1,5 @@
 # Your private start page: a tiny Lambda function at a secret address that starts or stops the
-# server and shows when Ved is ready. Only someone with the link (in `terraform output`) can use it.
+# server and shows when V-max is ready. Only someone with the link (in `terraform output`) can use it.
 
 data "archive_file" "startstop" {
   type        = "zip"
@@ -57,7 +57,7 @@ resource "aws_lambda_function" "startstop" {
     variables = {
       INSTANCE_ID = aws_instance.server.id
       START_KEY   = random_password.start_key.result
-      VED_URL     = local.public_url
+      VMAX_URL     = local.public_url
     }
   }
 }

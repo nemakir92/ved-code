@@ -1,0 +1,37 @@
+[Unit]
+Description=V-max Server (V-max for your team in the browser)
+After=network-online.target vmax-prepare.service
+Wants=network-online.target
+Requires=vmax-prepare.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=vmax
+Group=vmax
+EnvironmentFile=/run/vmax-server/env
+ExecStart=/usr/local/bin/vmax server start --data /var/lib/vmax-server
+# Once ready: the firewall that keeps sandboxes to the internet allowlist.
+ExecStartPost=+/usr/local/lib/vmax/vmax-firewall 8080 3128
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=300
+TimeoutStopSec=30
+StandardOutput=append:/var/log/vmax-server/server.log
+StandardError=inherit
+# Each person's sandbox gets its own memory and process limits.
+Delegate=yes
+LimitNOFILE=65536
+TasksMax=infinity
+# Hardening that still lets bubblewrap build sandboxes. Leave out RestrictNamespaces=,
+# PrivateUsers= and ProtectKernelTunables= / ProcSubset= / ProtectProc=: they stop sandboxes
+# from mounting their own /proc.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vmax-server /var/log/vmax-server
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

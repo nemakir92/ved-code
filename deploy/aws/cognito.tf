@@ -1,17 +1,17 @@
 # Sign-in through an Amazon Cognito user pool, in one of two ways (var.signin):
 #
-#   "cognito"  Cognito keeps the accounts. You add people (`ved-aws add-user`); they get an email
+#   "cognito"  Cognito keeps the accounts. You add people (`vmax-aws add-user`); they get an email
 #              with a temporary password, then choose their own and set up an authenticator app.
 #   "google"   "Sign in with Google" with your Google Workspace accounts (needs a Google OAuth
 #              client: google_client_id / google_client_secret).
 #
-# Either way Ved checks the company email domain again on every sign-in.
+# Either way V-max checks the company email domain again on every sign-in.
 
 locals {
   google = var.signin == "google"
 }
 
-resource "aws_cognito_user_pool" "ved" {
+resource "aws_cognito_user_pool" "vmax" {
   name           = local.id
   user_pool_tier = "ESSENTIALS"
 
@@ -22,9 +22,9 @@ resource "aws_cognito_user_pool" "ved" {
   admin_create_user_config {
     allow_admin_create_user_only = true # no self sign-up
     invite_message_template {
-      email_subject = "Your Ved account"
-      email_message = "You've been invited to Ved, your company's coding assistant.<br><br>Open ${local.public_url} and sign in with<br>email: {username}<br>temporary password: {####}<br><br>You'll choose your own password and set up an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…). The temporary password works for 7 days."
-      sms_message   = "Ved: user {username}, temporary password {####}"
+      email_subject = "Your V-max account"
+      email_message = "You've been invited to V-max, your company's coding assistant.<br><br>Open ${local.public_url} and sign in with<br>email: {username}<br>temporary password: {####}<br><br>You'll choose your own password and set up an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password…). The temporary password works for 7 days."
+      sms_message   = "V-max: user {username}, temporary password {####}"
     }
   }
 
@@ -74,15 +74,15 @@ resource "aws_cognito_user_pool" "ved" {
 }
 
 # The sign-in pages (Cognito's managed login, which includes setting up the authenticator app).
-resource "aws_cognito_user_pool_domain" "ved" {
+resource "aws_cognito_user_pool_domain" "vmax" {
   domain                = local.id
-  user_pool_id          = aws_cognito_user_pool.ved.id
+  user_pool_id          = aws_cognito_user_pool.vmax.id
   managed_login_version = 2
 }
 
-resource "aws_cognito_managed_login_branding" "ved" {
-  user_pool_id                = aws_cognito_user_pool.ved.id
-  client_id                   = aws_cognito_user_pool_client.ved.id
+resource "aws_cognito_managed_login_branding" "vmax" {
+  user_pool_id                = aws_cognito_user_pool.vmax.id
+  client_id                   = aws_cognito_user_pool_client.vmax.id
   use_cognito_provided_values = true
 }
 
@@ -96,7 +96,7 @@ resource "aws_cognito_identity_provider" "google" {
     }
   }
 
-  user_pool_id  = aws_cognito_user_pool.ved.id
+  user_pool_id  = aws_cognito_user_pool.vmax.id
   provider_name = "Google"
   provider_type = "Google"
 
@@ -115,9 +115,9 @@ resource "aws_cognito_identity_provider" "google" {
   }, var.require_hd ? { "custom:hd" = "hd" } : {})
 }
 
-resource "aws_cognito_user_pool_client" "ved" {
-  name                                 = "ved-server"
-  user_pool_id                         = aws_cognito_user_pool.ved.id
+resource "aws_cognito_user_pool_client" "vmax" {
+  name                                 = "vmax-server"
+  user_pool_id                         = aws_cognito_user_pool.vmax.id
   generate_secret                      = true
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
@@ -138,10 +138,10 @@ resource "aws_cognito_user_pool_client" "ved" {
   depends_on = [aws_cognito_identity_provider.google]
 }
 
-# You: the first account (an admin in Ved). Cognito emails you a temporary password.
+# You: the first account (an admin in V-max). Cognito emails you a temporary password.
 resource "aws_cognito_user" "admin" {
   count        = local.google ? 0 : 1
-  user_pool_id = aws_cognito_user_pool.ved.id
+  user_pool_id = aws_cognito_user_pool.vmax.id
   username     = var.admin_email
   attributes = {
     email          = var.admin_email

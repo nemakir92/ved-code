@@ -1,6 +1,6 @@
 # Alarms by email: the machine failing its checks (AWS also recovers it automatically), the disk
 # or memory running out, and the monthly AWS bill (for the whole account: use an account just
-# for Ved, or adjust the budget).
+# for V-max, or adjust the budget).
 
 resource "aws_sns_topic" "alerts" {
   name = "${local.id}-alerts"
@@ -19,7 +19,7 @@ resource "aws_cloudwatch_log_group" "server" {
 
 resource "aws_cloudwatch_metric_alarm" "status" {
   alarm_name          = "${local.id}-instance-check"
-  alarm_description   = "Ved server failed its system check; AWS recovers it onto healthy hardware."
+  alarm_description   = "V-max server failed its system check; AWS recovers it onto healthy hardware."
   namespace           = "AWS/EC2"
   metric_name         = "StatusCheckFailed_System"
   dimensions          = { InstanceId = aws_instance.server.id }

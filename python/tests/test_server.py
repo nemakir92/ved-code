@@ -1,4 +1,4 @@
-"""End-to-end tests of Ved Server (`ved server`): accounts, the WebSocket relay, the key gateway,
+"""End-to-end tests of V-max Server (`vmax server`): accounts, the WebSocket relay, the key gateway,
 budgets, approvals across tabs, the sandbox and the admin API. A fake Anthropic API stands in for
 the model provider.
 
@@ -19,7 +19,7 @@ sys.path.insert(0, HERE)
 from wsclient import Http, WS  # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-BIN = os.environ.get("VED_BIN", os.path.join(ROOT, "target", "debug", "ved"))
+BIN = os.environ.get("VMAX_BIN", os.path.join(ROOT, "target", "debug", "vmax"))
 ORG_KEY = "sk-ant-org-key-0000-1111"
 PASSWORD = "a long enough password"
 
@@ -65,13 +65,13 @@ class Server(unittest.TestCase):
     @classmethod
     def _start(cls):
         cls.port = free_port()
-        out = cls.ved("init", "--admin", "boss", "--listen", f"127.0.0.1:{cls.port}").stdout
+        out = cls.vmax("init", "--admin", "boss", "--listen", f"127.0.0.1:{cls.port}").stdout
         cls.admin_link = out.split("/invite/")[1].split()[0]
         cfg_path = os.path.join(cls.data, "server.json")
         with open(cfg_path) as f:
             cfg = json.load(f)
         cfg["providers"]["anthropic"]["base_url"] = f"http://127.0.0.1:{cls.fport}"
-        cfg["providers"]["anthropic"]["api_key_env"] = "VED_TEST_NO_SUCH_VAR"
+        cfg["providers"]["anthropic"]["api_key_env"] = "VMAX_TEST_NO_SUCH_VAR"
         cfg["sandbox"]["driver"] = "bwrap" if SANDBOX else "none"
         with open(cfg_path, "w") as f:
             json.dump(cfg, f)
@@ -106,7 +106,7 @@ class Server(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     @classmethod
-    def ved(cls, *args):
+    def vmax(cls, *args):
         p = subprocess.run([BIN, "server", "--data", cls.data, *args], capture_output=True, text=True, timeout=30)
         assert p.returncode == 0, p.stderr
         return p
@@ -179,7 +179,7 @@ class Server(unittest.TestCase):
 
     def test_cross_site_requests_are_refused(self):
         h = self.member("csrf")
-        st, _ = h.req("POST", "/api/projects", {"name": "x"}, headers={"x-ved": "0"})
+        st, _ = h.req("POST", "/api/projects", {"name": "x"}, headers={"x-vmax": "0"})
         self.assertEqual(st, 403)
         st, _ = h.req("POST", "/api/projects", {"name": "x"}, headers={"origin": "https://evil.example"})
         self.assertEqual(st, 403)
@@ -261,7 +261,7 @@ class Server(unittest.TestCase):
         w = self.ws(h)
         sid = w.call("session/create", {})["result"]["sessionId"]
         out, _ = self.turn(w, sid, f"run: ls {self.data} 2>&1; ls /home; cat /work/../*/work/mine.txt 2>&1; "
-                                   "grep -rl secret-of-neighbour /home /work /tmp /opt 2>/dev/null | head -3; echo ENV=$(env | grep -c VED_GATEWAY_TOKEN); "
+                                   "grep -rl secret-of-neighbour /home /work /tmp /opt 2>/dev/null | head -3; echo ENV=$(env | grep -c VMAX_GATEWAY_TOKEN); "
                                    "tr '\\0' ' ' < /proc/1/cmdline | grep -c vgw- ; touch /usr/x 2>&1")
         self.assertIn("No such file or directory", out)
         self.assertNotIn("secret-of-neighbour", out.replace("grep -rl secret-of-neighbour", ""))
@@ -352,7 +352,7 @@ class Server(unittest.TestCase):
         st, _ = self.admin.req("PUT", "/api/admin/settings", {"policy": {"disable": "everything"}})
         self.assertEqual(st, 400)
 
-    def test_ved_ops_for_admins(self):
+    def test_vmax_ops_for_admins(self):
         h = self.member("opsuser")
         w = self.ws(h)
         sid = w.call("session/create", {})["result"]["sessionId"]

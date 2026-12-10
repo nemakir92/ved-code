@@ -14,13 +14,13 @@ body:
     attributes: { label: Steps to reproduce }
   - type: input
     id: version
-    attributes: { label: ved --version }
+    attributes: { label: vmax --version }
     validations: { required: true }
   - type: dropdown
     id: surface
     attributes:
       label: Where
-      options: [terminal (full-screen), terminal (--classic), headless (-p), VS Code, ved serve, daemon, cloud run, other]
+      options: [terminal (full-screen), terminal (--classic), headless (-p), VS Code, vmax serve, daemon, cloud run, other]
   - type: input
     id: os
     attributes: { label: OS, placeholder: "Ubuntu 24.04 on WSL2 / macOS 15 / …" }
@@ -29,4 +29,4 @@ body:
     attributes: { label: Model, placeholder: anthropic/claude-sonnet-5-5 }
   - type: textarea
     id: doctor
-    attributes: { label: Output of `ved doctor`, render: text }
+    attributes: { label: Output of `vmax doctor`, render: text }

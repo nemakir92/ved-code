@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# vmax-aws: run V-max Server on AWS from your laptop. Needs the AWS CLI (signed in to your account)
+# and Terraform or OpenTofu, and is run from anywhere; it reads the deployment in this folder.
+#
+#   vmax-aws up            start the server and wait until V-max answers
+#   vmax-aws down          stop the server (you then pay only for its disk)
+#   vmax-aws status        is it running?
+#   vmax-aws url           the address to share with your team
+#   vmax-aws start-page    your private start/stop page (bookmark it)
+#   vmax-aws restart       restart V-max (after changing settings or vmax_version, then terraform apply)
+#   vmax-aws logs          follow the server log
+#   vmax-aws shell         a root shell on the server (AWS Session Manager; no SSH needed)
+#   vmax-aws admin-link    a one-time link to set the break-glass admin's password
+#   vmax-aws add-user EMAIL       invite someone (Cognito emails them a temporary password)
+#   vmax-aws remove-user EMAIL    lock someone out at once (Cognito and V-max)
+#   vmax-aws reset-mfa EMAIL      lost phone: they set up a new authenticator at next sign-in
+#   vmax-aws users                list the accounts
+#   vmax-aws relink-accounts      after switching signin: accounts re-link by email
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TF=$(command -v terraform || command -v tofu || true)
+[ -n "$TF" ] || { echo "install Terraform or OpenTofu" >&2; exit 1; }
+out() { "$TF" -chdir="$DIR" output -raw "$1"; }
+ID=$(out instance_id)
+REGION=$(out region)
+URL=$(out vmax_url)
+aws_() { aws --region "$REGION" "$@"; }
+pool() { out user_pool_id; }
+need_email() { [[ "${1:-}" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$ ]] || { echo "give an email address" >&2; exit 1; }; }
+state() { aws_ ec2 describe-instances --instance-ids "$ID" --query 'Reservations[0].Instances[0].State.Name' --output text; }
+run() { # run a command on the server as root, print its output
+  local cid c=${1//\\/\\\\}
+  c=${c//\"/\\\"}
+  cid=$(aws_ ssm send-command --instance-ids "$ID" --document-name AWS-RunShellScript \
+    --parameters "{\"commands\":[\"$c\"]}" --query Command.CommandId --output text)
+  aws_ ssm wait command-executed --command-id "$cid" --instance-id "$ID" 2>/dev/null || true
+  aws_ ssm get-command-invocation --command-id "$cid" --instance-id "$ID" --query StandardOutputContent --output text
+}
+
+case "${1:-status}" in
+  up)
+    aws_ ec2 start-instances --instance-ids "$ID" >/dev/null
+    echo "starting $ID…"
+    aws_ ec2 wait instance-running --instance-ids "$ID"
+    for _ in $(seq 1 90); do
+      if curl -fsS -m 5 "$URL/healthz" 2>/dev/null | grep -q '"ok":true'; then
+        echo "V-max is ready: $URL"
+        exit 0
+      fi
+      sleep 5
+    done
+    echo "the machine is up but V-max isn't answering yet; try: vmax-aws logs" >&2
+    exit 1
+    ;;
+  down)
+    aws_ ec2 stop-instances --instance-ids "$ID" >/dev/null
+    echo "stopping $ID (disks are kept)"
+    ;;
+  status)
+    s=$(state)
+    echo "server: $s"
+    if [ "$s" = running ]; then
+      curl -fsS -m 5 "$URL/healthz" 2>/dev/null && echo || echo "V-max: not answering yet"
+    fi
+    ;;
+  url) echo "$URL" ;;
+  start-page) out start_page; echo ;;
+  restart) run "systemctl restart vmax-server && systemctl is-active vmax-server" ;;
+  logs) aws_ logs tail "$(out log_group)" --follow ;;
+  shell) aws_ ssm start-session --target "$ID" ;;
+  admin-link) run "runuser -u vmax -- /usr/local/bin/vmax server --data /var/lib/vmax-server reset-password admin" ;;
+  add-user)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-create-user --user-pool-id "$(pool)" --username "$2" \
+      --user-attributes Name=email,Value="$2" Name=email_verified,Value=true \
+      --desired-delivery-mediums EMAIL >/dev/null
+    echo "invited $2: Cognito emailed a temporary password (valid 7 days)"
+    ;;
+  remove-user)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-disable-user --user-pool-id "$(pool)" --username "$2"
+    aws_ cognito-idp admin-user-global-sign-out --user-pool-id "$(pool)" --username "$2"
+    echo "disabled $2 in Cognito"
+    if [ "$(state)" = running ]; then
+      run "runuser -u vmax -- /usr/local/bin/vmax server --data /var/lib/vmax-server disable-user '$2'"
+    else
+      echo "the server is stopped: after starting it, run this again (or disable $2 in Admin → People)"
+    fi
+    ;;
+  reset-mfa)
+    need_email "${2:-}"
+    aws_ cognito-idp admin-set-user-mfa-preference --user-pool-id "$(pool)" --username "$2" \
+      --software-token-mfa-settings Enabled=false,PreferredMfa=false
+    echo "$2 will set up a new authenticator app at the next sign-in"
+    ;;
+  relink-accounts)
+    run "runuser -u vmax -- /usr/local/bin/vmax server --data /var/lib/vmax-server reset-sso --all"
+    ;;
+  users)
+    aws_ cognito-idp list-users --user-pool-id "$(pool)" \
+      --query 'Users[].[Attributes[?Name==`email`]|[0].Value, UserStatus, Enabled]' --output table
+    ;;
+  *) sed -n '2,20p' "$0"; exit 1 ;;
+esac

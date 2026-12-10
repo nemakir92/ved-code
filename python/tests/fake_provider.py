@@ -1,4 +1,4 @@
-"""A tiny stand-in for the Anthropic Messages API, for Ved Server tests.
+"""A tiny stand-in for the Anthropic Messages API, for V-max Server tests.
 
 Streams (or returns) a reply and appends each request's API key and model to LOG, so tests can
 check which key the gateway sent. Behaviour depends on the last user message:

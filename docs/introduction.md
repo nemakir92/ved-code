@@ -1,15 +1,15 @@
-# Ved
+# V-max
 
-Ved is a secure, model-agnostic agentic coding harness written in Rust. You bring the model
-(Anthropic, OpenAI, OpenRouter, or a local server such as Ollama), and Ved supplies the agent
+V-max is a secure, model-agnostic agentic coding harness written in Rust. You bring the model
+(Anthropic, OpenAI, OpenRouter, or a local server such as Ollama), and V-max supplies the agent
 loop, tools, permission system, OS sandbox, memory and integrations.
 
 It runs:
 
 - in your **terminal**: a full-screen interface, or `--classic`, or headless with `-p` for scripts and CI;
 - in **VS Code**: a chat panel with side-by-side diff review;
-- in the **background**: scheduled jobs with `ved daemon`;
-- in **disposable containers**: `ved cloud run`, where your API keys never enter the container.
+- in the **background**: scheduled jobs with `vmax daemon`;
+- in **disposable containers**: `vmax cloud run`, where your API keys never enter the container.
 
 Everything the agent does goes through the same safety layers: permission modes and rules, hard
 guards that no mode can override, an OS sandbox for shell commands, secret redaction, and

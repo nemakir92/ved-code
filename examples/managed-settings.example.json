@@ -39,7 +39,7 @@
   ],
   "audit": {
     "enabled": true,
-    "dir": "/var/log/ved/{user}",
+    "dir": "/var/log/vmax/{user}",
     "include_inputs": true
   },
   "telemetry": {

@@ -1,7 +1,7 @@
-"""Ved start page (AWS Lambda function URL).
+"""V-max start page (AWS Lambda function URL).
 
 GET  ?key=…               status page with Start / Stop buttons
-POST key=…&action=start   start the server, then show progress until Ved answers
+POST key=…&action=start   start the server, then show progress until V-max answers
 POST key=…&action=stop    stop it
 
 The key is a long random secret from `terraform output start_page`. Everything else is refused.
@@ -19,7 +19,7 @@ import boto3
 EC2 = boto3.client("ec2")
 ID = os.environ["INSTANCE_ID"]
 KEY = os.environ["START_KEY"]
-VED = os.environ["VED_URL"]
+VMAX = os.environ["VMAX_URL"]
 
 STYLE = """body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f6f6f8;color:#1d1d22;display:flex;min-height:100vh;
 align-items:center;justify-content:center;margin:0}main{background:#fff;border:1px solid #dcdce3;border-radius:12px;padding:28px;max-width:420px;width:100%}
@@ -31,7 +31,7 @@ button.ghost{background:#fff;color:#1d1d22;border:1px solid #dcdce3}a{color:#6d5
 def page(body, refresh=False, code=200):
     meta = '<meta http-equiv="refresh" content="6">' if refresh else ""
     doc = (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-           f'{meta}<meta name="referrer" content="no-referrer"><title>Ved server</title><style>{STYLE}</style></head><body><main>{body}</main></body></html>')
+           f'{meta}<meta name="referrer" content="no-referrer"><title>V-max server</title><style>{STYLE}</style></head><body><main>{body}</main></body></html>')
     return {"statusCode": code, "headers": {"content-type": "text/html; charset=utf-8", "cache-control": "no-store",
             "x-frame-options": "DENY", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'"},
             "body": doc}
@@ -42,9 +42,9 @@ def state():
     return r["Reservations"][0]["Instances"][0]["State"]["Name"]
 
 
-def ved_ready():
+def vmax_ready():
     try:
-        with urllib.request.urlopen(VED + "/healthz", timeout=4) as r:
+        with urllib.request.urlopen(VMAX + "/healthz", timeout=4) as r:
             return r.status == 200 and b'"ok":true' in r.read()
     except Exception:
         return False
@@ -71,16 +71,16 @@ def handler(event, _ctx):
         # Back to the status page (POST → GET, so a reload doesn't repeat the action).
         return {"statusCode": 303, "headers": {"location": "?key=" + urllib.parse.quote(key), "cache-control": "no-store"}, "body": ""}
     s = state()
-    ready = s == "running" and ved_ready()
+    ready = s == "running" and vmax_ready()
     start = f'<form method="post"><input type="hidden" name="key" value="{k}"><input type="hidden" name="action" value="start"><button>Start the server</button></form>'
     stop = f'<form method="post"><input type="hidden" name="key" value="{k}"><input type="hidden" name="action" value="stop"><button class="ghost">Stop the server</button></form>'
     if ready:
-        body = f'<h1>Ved is running</h1><p>Open <a href="{html.escape(VED)}">{html.escape(VED)}</a> and share it with your team.</p>{stop}'
+        body = f'<h1>V-max is running</h1><p>Open <a href="{html.escape(VMAX)}">{html.escape(VMAX)}</a> and share it with your team.</p>{stop}'
         return page(body)
     if s == "running":
-        return page("<h1>Starting…</h1><p>The machine is up; Ved is getting ready. This page refreshes by itself.</p>", refresh=True)
+        return page("<h1>Starting…</h1><p>The machine is up; V-max is getting ready. This page refreshes by itself.</p>", refresh=True)
     if s == "pending":
         return page("<h1>Starting…</h1><p>The machine is booting (about 1–2 minutes). This page refreshes by itself.</p>", refresh=True)
     if s in ("stopping", "shutting-down"):
         return page("<h1>Stopping…</h1><p>The server is shutting down. This page refreshes by itself.</p>", refresh=True)
-    return page(f'<h1>Ved is stopped</h1><p>You pay only for its disk while it is stopped. State: <span class="s">{html.escape(s)}</span></p>{start}')
+    return page(f'<h1>V-max is stopped</h1><p>You pay only for its disk while it is stopped. State: <span class="s">{html.escape(s)}</span></p>{start}')

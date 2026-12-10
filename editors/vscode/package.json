@@ -1,13 +1,13 @@
 {
-  "name": "ved-code",
-  "displayName": "Ved",
+  "name": "vmax",
+  "displayName": "V-max",
   "description": "Agentic coding in your editor: streaming chat, side-by-side diff review, plan mode, @-mentions, agent teams \u2014 with any model and an OS sandbox.",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "publisher": "nemakir92",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/nemakir92/ved-code"
+    "url": "https://github.com/nemakir92/vmax"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -26,159 +26,159 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "ved",
-          "title": "Ved",
-          "icon": "media/ved.svg"
+          "id": "vmax",
+          "title": "V-max",
+          "icon": "media/vmax.svg"
         }
       ]
     },
     "views": {
-      "ved": [
+      "vmax": [
         {
           "type": "webview",
-          "id": "ved.chat",
+          "id": "vmax.chat",
           "name": "Chat"
         }
       ]
     },
     "commands": [
       {
-        "command": "ved.openChat",
-        "title": "Ved: Open Chat"
+        "command": "vmax.openChat",
+        "title": "V-max: Open Chat"
       },
       {
-        "command": "ved.openTab",
-        "title": "Ved: Open in New Tab",
+        "command": "vmax.openTab",
+        "title": "V-max: Open in New Tab",
         "icon": "$(link-external)"
       },
       {
-        "command": "ved.newSession",
-        "title": "Ved: New Chat",
+        "command": "vmax.newSession",
+        "title": "V-max: New Chat",
         "icon": "$(add)"
       },
       {
-        "command": "ved.history",
-        "title": "Ved: Resume Conversation\u2026",
+        "command": "vmax.history",
+        "title": "V-max: Resume Conversation\u2026",
         "icon": "$(history)"
       },
       {
-        "command": "ved.askSelection",
-        "title": "Ved: Ask About Selection"
+        "command": "vmax.askSelection",
+        "title": "V-max: Ask About Selection"
       },
       {
-        "command": "ved.interrupt",
-        "title": "Ved: Interrupt"
+        "command": "vmax.interrupt",
+        "title": "V-max: Interrupt"
       },
       {
-        "command": "ved.setMode",
-        "title": "Ved: Set Permission Mode"
+        "command": "vmax.setMode",
+        "title": "V-max: Set Permission Mode"
       },
       {
-        "command": "ved.setEffort",
-        "title": "Ved: Set Reasoning Effort"
+        "command": "vmax.setEffort",
+        "title": "V-max: Set Reasoning Effort"
       },
       {
-        "command": "ved.acceptProposal",
-        "title": "Accept Ved's change",
+        "command": "vmax.acceptProposal",
+        "title": "Accept V-max's change",
         "icon": "$(check)"
       },
       {
-        "command": "ved.rejectProposal",
-        "title": "Reject Ved's change",
+        "command": "vmax.rejectProposal",
+        "title": "Reject V-max's change",
         "icon": "$(close)"
       },
       {
-        "command": "ved.showLog",
-        "title": "Ved: Show Server Log"
+        "command": "vmax.showLog",
+        "title": "V-max: Show Server Log"
       }
     ],
     "keybindings": [
       {
-        "command": "ved.openChat",
+        "command": "vmax.openChat",
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+v"
       },
       {
-        "command": "ved.askSelection",
+        "command": "vmax.askSelection",
         "key": "ctrl+alt+a",
         "mac": "cmd+alt+a",
         "when": "editorHasSelection"
       },
       {
-        "command": "ved.acceptProposal",
+        "command": "vmax.acceptProposal",
         "key": "ctrl+alt+enter",
         "mac": "cmd+alt+enter",
-        "when": "ved.reviewing"
+        "when": "vmax.reviewing"
       },
       {
-        "command": "ved.rejectProposal",
+        "command": "vmax.rejectProposal",
         "key": "ctrl+alt+backspace",
         "mac": "cmd+alt+backspace",
-        "when": "ved.reviewing"
+        "when": "vmax.reviewing"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "ved.newSession",
-          "when": "view == ved.chat",
+          "command": "vmax.newSession",
+          "when": "view == vmax.chat",
           "group": "navigation@1"
         },
         {
-          "command": "ved.history",
-          "when": "view == ved.chat",
+          "command": "vmax.history",
+          "when": "view == vmax.chat",
           "group": "navigation@2"
         },
         {
-          "command": "ved.openTab",
-          "when": "view == ved.chat",
+          "command": "vmax.openTab",
+          "when": "view == vmax.chat",
           "group": "navigation@3"
         }
       ],
       "editor/title": [
         {
-          "command": "ved.acceptProposal",
-          "when": "resourceScheme == ved-proposed",
+          "command": "vmax.acceptProposal",
+          "when": "resourceScheme == vmax-proposed",
           "group": "navigation@1"
         },
         {
-          "command": "ved.rejectProposal",
-          "when": "resourceScheme == ved-proposed",
+          "command": "vmax.rejectProposal",
+          "when": "resourceScheme == vmax-proposed",
           "group": "navigation@2"
         }
       ],
       "editor/context": [
         {
-          "command": "ved.askSelection",
+          "command": "vmax.askSelection",
           "when": "editorHasSelection",
           "group": "navigation@90"
         }
       ],
       "commandPalette": [
         {
-          "command": "ved.acceptProposal",
-          "when": "ved.reviewing"
+          "command": "vmax.acceptProposal",
+          "when": "vmax.reviewing"
         },
         {
-          "command": "ved.rejectProposal",
-          "when": "ved.reviewing"
+          "command": "vmax.rejectProposal",
+          "when": "vmax.reviewing"
         }
       ]
     },
     "configuration": {
-      "title": "Ved",
+      "title": "V-max",
       "properties": {
-        "ved.path": {
+        "vmax.path": {
           "type": "string",
-          "default": "ved",
-          "description": "Path to the ved binary."
+          "default": "vmax",
+          "description": "Path to the vmax binary."
         },
-        "ved.model": {
+        "vmax.model": {
           "type": "string",
           "default": "",
           "description": "Model as provider/model (empty = your settings.json default)."
         },
-        "ved.permissionMode": {
+        "vmax.permissionMode": {
           "type": "string",
           "enum": [
             "default",
@@ -193,7 +193,7 @@
             "Read-only: investigate and propose a plan"
           ]
         },
-        "ved.showDiffsInEditor": {
+        "vmax.showDiffsInEditor": {
           "type": "boolean",
           "default": true,
           "description": "Open proposed edits as side-by-side diffs in the editor, with Accept / Reject buttons in the title bar."

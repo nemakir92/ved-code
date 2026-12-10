@@ -2,10 +2,10 @@ import * as vscode from "vscode";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { Notification, VedRpc } from "./rpc";
+import { Notification, VmaxRpc } from "./rpc";
 import { chatHtml } from "./webview";
 
-const PROPOSED = "ved-proposed";
+const PROPOSED = "vmax-proposed";
 type Mode = "default" | "accept-edits" | "plan";
 
 // ───────────────────────────── proposed file contents for native diffs ─────────────────────────────
@@ -32,22 +32,22 @@ interface PendingDiff {
   uris: vscode.Uri[];
 }
 
-// ───────────────────────────── one ved serve per workspace folder ─────────────────────────────
+// ───────────────────────────── one vmax serve per workspace folder ─────────────────────────────
 
 class Server {
-  rpc: VedRpc | undefined;
-  private starting: Promise<VedRpc> | undefined;
+  rpc: VmaxRpc | undefined;
+  private starting: Promise<VmaxRpc> | undefined;
   readonly sessions = new Map<string, ChatSession>();
   commands: any[] | undefined;
 
   constructor(readonly cwd: string, private log: vscode.OutputChannel) {}
 
-  get(): Promise<VedRpc> {
+  get(): Promise<VmaxRpc> {
     if (this.rpc?.running) return Promise.resolve(this.rpc);
     if (!this.starting) {
       this.starting = (async () => {
-        const bin = vscode.workspace.getConfiguration("ved").get<string>("path") || "ved";
-        const rpc = new VedRpc(bin, this.cwd);
+        const bin = vscode.workspace.getConfiguration("vmax").get<string>("path") || "vmax";
+        const rpc = new VmaxRpc(bin, this.cwd);
         rpc.on("log", (s: string) => this.log.append(s));
         rpc.on("notification", (n: Notification) => this.route(n));
         rpc.on("exit", (e: Error) => {
@@ -64,7 +64,7 @@ class Server {
         const msg = String(e?.message ?? e);
         throw new Error(
           /ENOENT|spawn/.test(msg)
-            ? "Couldn't start `ved`. Install it (curl … install.sh | sh) or set “Ved: Path” to the binary. In WSL, open this folder with “Connect to WSL” first."
+            ? "Couldn't start `vmax`. Install it (curl … install.sh | sh) or set “V-max: Path” to the binary. In WSL, open this folder with “Connect to WSL” first."
             : msg
         );
       }).finally(() => (this.starting = undefined));
@@ -92,8 +92,8 @@ class ChatSession {
   private includeContext = true;
   private statusTimer: NodeJS.Timeout | undefined;
 
-  constructor(private ext: Ved, private webview: vscode.Webview, readonly server: Server, readonly title: string) {
-    this.mode = (vscode.workspace.getConfiguration("ved").get<string>("permissionMode") as Mode) || "default";
+  constructor(private ext: Vmax, private webview: vscode.Webview, readonly server: Server, readonly title: string) {
+    this.mode = (vscode.workspace.getConfiguration("vmax").get<string>("permissionMode") as Mode) || "default";
     const media = vscode.Uri.joinPath(ext.extensionUri, "media");
     webview.options = { enableScripts: true, localResourceRoots: [media] };
     webview.html = chatHtml(
@@ -141,7 +141,7 @@ class ChatSession {
     }
     this.post({ type: "starting" });
     const params: any = { cwd: this.server.cwd, permissionMode: this.mode };
-    const model = vscode.workspace.getConfiguration("ved").get<string>("model");
+    const model = vscode.workspace.getConfiguration("vmax").get<string>("model");
     if (model) params.model = model;
     if (resume) params.resume = resume;
     if (this.ext.trusted.has(this.server.cwd)) params.trustProject = true;
@@ -238,7 +238,7 @@ class ChatSession {
         this.pushContext();
         break;
       case "image": {
-        const dir = path.join(os.tmpdir(), "ved-images");
+        const dir = path.join(os.tmpdir(), "vmax-images");
         fs.mkdirSync(dir, { recursive: true });
         const ext = (m.mime.split("/")[1] || "png").replace("jpeg", "jpg");
         const file = path.join(dir, `paste-${Date.now()}.${ext}`);
@@ -255,7 +255,7 @@ class ChatSession {
         await this.start();
         break;
       case "reviewSettings":
-        await vscode.window.showTextDocument(vscode.Uri.file(path.join(this.server.cwd, ".ved", "settings.json")));
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(this.server.cwd, ".vmax", "settings.json")));
         break;
       case "openUrl":
         if (/^https:\/\//.test(m.url)) await vscode.env.openExternal(vscode.Uri.parse(m.url));
@@ -269,7 +269,7 @@ class ChatSession {
       if (key) {
         await rpc.call("auth/login", { provider, key, model });
       } else if (model) {
-        await vscode.workspace.getConfiguration("ved").update("model", model, vscode.ConfigurationTarget.Global);
+        await vscode.workspace.getConfiguration("vmax").update("model", model, vscode.ConfigurationTarget.Global);
       }
       this.post({ type: "signedIn", provider });
       await this.start();
@@ -314,7 +314,7 @@ class ChatSession {
       const r = await rpc.call("session/setReasoning", params);
       this.post({ type: "reasoning", reasoning: r });
     } catch (e: any) {
-      vscode.window.showWarningMessage(`Ved: ${e?.message ?? e}`);
+      vscode.window.showWarningMessage(`V-max: ${e?.message ?? e}`);
     }
   }
 
@@ -387,7 +387,7 @@ class ChatSession {
         break;
       case "approval/request": {
         this.post({ type: "approval", req: p });
-        const auto = vscode.workspace.getConfiguration("ved").get<boolean>("showDiffsInEditor", true);
+        const auto = vscode.workspace.getConfiguration("vmax").get<boolean>("showDiffsInEditor", true);
         if (auto && p.files?.length) void this.ext.openDiffs(this, p.requestId, p.files);
         break;
       }
@@ -476,7 +476,7 @@ function nonce(): string {
 
 // ───────────────────────────── the extension ─────────────────────────────
 
-class Ved implements vscode.WebviewViewProvider {
+class Vmax implements vscode.WebviewViewProvider {
   private servers = new Map<string, Server>();
   private sidebar: ChatSession | undefined;
   private log: vscode.OutputChannel;
@@ -491,11 +491,11 @@ class Ved implements vscode.WebviewViewProvider {
 
   constructor(private ctx: vscode.ExtensionContext) {
     this.extensionUri = ctx.extensionUri;
-    this.log = vscode.window.createOutputChannel("Ved");
+    this.log = vscode.window.createOutputChannel("V-max");
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-    this.status.command = "ved.openChat";
-    this.status.text = "✦ Ved";
-    this.status.tooltip = "Open Ved";
+    this.status.command = "vmax.openChat";
+    this.status.text = "✦ V-max";
+    this.status.tooltip = "Open V-max";
     this.status.show();
     ctx.subscriptions.push(
       this.log,
@@ -516,7 +516,7 @@ class Ved implements vscode.WebviewViewProvider {
   private serverFor(): Server {
     const ed = vscode.window.activeTextEditor;
     const folder = (ed && vscode.workspace.getWorkspaceFolder(ed.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
-    if (!folder) throw new Error("Open a folder first: Ved works on a workspace.");
+    if (!folder) throw new Error("Open a folder first: V-max works on a workspace.");
     const cwd = folder.uri.fsPath;
     let s = this.servers.get(cwd);
     if (!s) {
@@ -541,7 +541,7 @@ class Ved implements vscode.WebviewViewProvider {
   }
 
   openTab(): void {
-    const panel = vscode.window.createWebviewPanel("ved.tab", "Ved", vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+    const panel = vscode.window.createWebviewPanel("vmax.tab", "V-max", vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
     panel.iconPath = vscode.Uri.joinPath(this.ctx.extensionUri, "media", "icon.png");
     const s = new ChatSession(this, panel.webview, this.serverFor(), "tab");
     this.panels.add(s);
@@ -560,7 +560,7 @@ class Ved implements vscode.WebviewViewProvider {
   setStatus(s: any): void {
     const cost = `${s.costIsLowerBound ? "≥" : ""}$${(s.costUsd ?? 0).toFixed(s.costUsd < 1 ? 3 : 2)}`;
     const ctx = s.contextFraction != null ? ` · ${Math.round(s.contextFraction * 100)}%` : "";
-    this.status.text = `✦ Ved ${cost}${ctx}`;
+    this.status.text = `✦ V-max ${cost}${ctx}`;
   }
 
   async workspaceFiles(cwd: string): Promise<string[]> {
@@ -591,11 +591,11 @@ class Ved implements vscode.WebviewViewProvider {
         this.proposed.set(left, f.original ?? "");
       }
       const label = f.proposed == null ? "deleted" : f.original == null ? "new file" : "proposed";
-      await vscode.commands.executeCommand("vscode.diff", left, right, `${rel} ↔ Ved (${label})`, { preview: false, preserveFocus: true });
+      await vscode.commands.executeCommand("vscode.diff", left, right, `${rel} ↔ V-max (${label})`, { preview: false, preserveFocus: true });
       uris.push(right);
     }
     this.diffs.set(requestId, { session, requestId, uris });
-    void vscode.commands.executeCommand("setContext", "ved.reviewing", true);
+    void vscode.commands.executeCommand("setContext", "vmax.reviewing", true);
   }
 
   async closeDiffs(requestId: string): Promise<void> {
@@ -608,7 +608,7 @@ class Ved implements vscode.WebviewViewProvider {
       .filter((t) => t.input instanceof vscode.TabInputTextDiff && keys.has((t.input as vscode.TabInputTextDiff).modified.toString()));
     if (tabs.length) await vscode.window.tabGroups.close(tabs);
     this.proposed.drop(`${PROPOSED}:/${requestId}/`);
-    if (!this.diffs.size) void vscode.commands.executeCommand("setContext", "ved.reviewing", false);
+    if (!this.diffs.size) void vscode.commands.executeCommand("setContext", "vmax.reviewing", false);
   }
 
   /** Accept / reject from the diff editor's title bar. */
@@ -619,7 +619,7 @@ class Ved implements vscode.WebviewViewProvider {
     const entry = [...this.diffs.values()].find((d) => d.uris.some((u) => u.toString() === key)) ?? [...this.diffs.values()].pop();
     if (!entry) return;
     let feedback: string | undefined;
-    if (decision === "deny") feedback = await vscode.window.showInputBox({ prompt: "What should Ved do instead? (optional)" });
+    if (decision === "deny") feedback = await vscode.window.showInputBox({ prompt: "What should V-max do instead? (optional)" });
     await entry.session.respondApproval(entry.requestId, decision, feedback);
   }
 
@@ -629,26 +629,26 @@ class Ved implements vscode.WebviewViewProvider {
 }
 
 export function activate(ctx: vscode.ExtensionContext): void {
-  const v = new Ved(ctx);
-  const focusChat = () => vscode.commands.executeCommand("ved.chat.focus");
+  const v = new Vmax(ctx);
+  const focusChat = () => vscode.commands.executeCommand("vmax.chat.focus");
   ctx.subscriptions.push(
-    vscode.window.registerWebviewViewProvider("ved.chat", v, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.commands.registerCommand("ved.openChat", focusChat),
-    vscode.commands.registerCommand("ved.openTab", () => v.openTab()),
-    vscode.commands.registerCommand("ved.newSession", async () => {
+    vscode.window.registerWebviewViewProvider("vmax.chat", v, { webviewOptions: { retainContextWhenHidden: true } }),
+    vscode.commands.registerCommand("vmax.openChat", focusChat),
+    vscode.commands.registerCommand("vmax.openTab", () => v.openTab()),
+    vscode.commands.registerCommand("vmax.newSession", async () => {
       await focusChat();
       v.active()?.post({ type: "clear" });
       await v.active()?.start();
     }),
-    vscode.commands.registerCommand("ved.interrupt", async () => {
+    vscode.commands.registerCommand("vmax.interrupt", async () => {
       const s = v.active();
       if (s?.sessionId) s.post({ type: "requestInterrupt" });
     }),
-    vscode.commands.registerCommand("ved.askSelection", async () => {
+    vscode.commands.registerCommand("vmax.askSelection", async () => {
       await focusChat();
       v.active()?.post({ type: "focusInput" });
     }),
-    vscode.commands.registerCommand("ved.setMode", async () => {
+    vscode.commands.registerCommand("vmax.setMode", async () => {
       const pick = await vscode.window.showQuickPick(
         [
           { label: "Ask before edits", mode: "default" },
@@ -659,17 +659,17 @@ export function activate(ctx: vscode.ExtensionContext): void {
       );
       if (pick) await v.active()?.setMode(pick.mode);
     }),
-    vscode.commands.registerCommand("ved.setEffort", async () => {
+    vscode.commands.registerCommand("vmax.setEffort", async () => {
       await focusChat();
       await v.active()?.pickEffort();
     }),
-    vscode.commands.registerCommand("ved.history", async () => {
+    vscode.commands.registerCommand("vmax.history", async () => {
       await focusChat();
       await v.active()?.pickHistory();
     }),
-    vscode.commands.registerCommand("ved.acceptProposal", () => v.decideFromEditor("once")),
-    vscode.commands.registerCommand("ved.rejectProposal", () => v.decideFromEditor("deny")),
-    vscode.commands.registerCommand("ved.showLog", () => vscode.commands.executeCommand("workbench.action.output.show.Ved")),
+    vscode.commands.registerCommand("vmax.acceptProposal", () => v.decideFromEditor("once")),
+    vscode.commands.registerCommand("vmax.rejectProposal", () => v.decideFromEditor("deny")),
+    vscode.commands.registerCommand("vmax.showLog", () => vscode.commands.executeCommand("workbench.action.output.show.V-max")),
     { dispose: () => v.dispose() }
   );
 }

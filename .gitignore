@@ -1,6 +1,6 @@
 target/
-.ved/settings.local.json
-.ved/worktrees/
+.vmax/settings.local.json
+.vmax/worktrees/
 __pycache__/
 *.pyc
 book/

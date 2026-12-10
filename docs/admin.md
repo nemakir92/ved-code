@@ -6,15 +6,15 @@ Deploy a JSON policy with your usual tools (MDM, Ansible, Group Policy) to:
 
 | OS | Path |
 |---|---|
-| Linux | `/etc/ved/managed-settings.json` |
-| macOS | `/Library/Application Support/Ved/managed-settings.json` |
-| Windows | `C:\ProgramData\Ved\managed-settings.json` |
+| Linux | `/etc/vmax/managed-settings.json` |
+| macOS | `/Library/Application Support/V-max/managed-settings.json` |
+| Windows | `C:\ProgramData\V-max\managed-settings.json` |
 
-Make the file readable by users but writable only by administrators. Ved applies it after user
+Make the file readable by users but writable only by administrators. V-max applies it after user
 and project settings, and it can **only make things stricter**. If the file exists but is invalid,
-Ved refuses to start rather than ignoring it. `ved policy` shows the policy in force, and
-`ved doctor` names it. While drafting a policy, test it with
-`VED_MANAGED_SETTINGS=./policy.json ved …`. That variable is ignored once a system policy exists.
+V-max refuses to start rather than ignoring it. `vmax policy` shows the policy in force, and
+`vmax doctor` names it. While drafting a policy, test it with
+`VMAX_MANAGED_SETTINGS=./policy.json vmax …`. That variable is ignored once a system policy exists.
 
 ```json
 {
@@ -34,7 +34,7 @@ Ved refuses to start rather than ignoring it. `ved policy` shows the policy in f
   "model": "corp/claude-sonnet-5-5",
   "disable": ["cloud", "browser"],
   "mcp_allowlist": ["github", "jira"],
-  "audit": { "enabled": true, "dir": "/var/log/ved/{user}", "include_inputs": true },
+  "audit": { "enabled": true, "dir": "/var/log/vmax/{user}", "include_inputs": true },
   "telemetry": { "otlp_endpoint": "https://otel.acme.internal:4318", "headers": { "authorization": "Bearer ${ACME_OTEL_TOKEN}" }, "resource": { "org": "acme" } },
   "disable_update_check": true,
   "disable_self_update": false,
@@ -58,8 +58,8 @@ Ved refuses to start rather than ignoring it. `ved policy` shows the policy in f
 ## Audit log
 
 When enabled, each user's sessions append JSON Lines to `audit-YYYY-MM.jsonl` in the audit directory
-(default `~/.ved/audit`, mode 0600). Every record has `ts`, `event`, `session`, `user`, `host`,
-`cwd` and `ved` (version). Events:
+(default `~/.vmax/audit`, mode 0600). Every record has `ts`, `event`, `session`, `user`, `host`,
+`cwd` and `vmax` (version). Events:
 
 - `session_start`, `session_end`;
 - `tool_decision`: `tool`, `subject` (path, command or domain, secrets redacted), `decision`
@@ -67,25 +67,25 @@ When enabled, each user's sessions append JSON Lines to `audit-YYYY-MM.jsonl` in
 - `tool_result`: `is_error`, `ms`, `output_bytes`;
 - `model_call`: model and token counts.
 
-Each line carries `prev`, the SHA-256 of the previous line. `ved audit verify` checks the chain
-and reports the first line where something was removed or edited. `ved audit tail` shows recent
+Each line carries `prev`, the SHA-256 of the previous line. `vmax audit verify` checks the chain
+and reports the first line where something was removed or edited. `vmax audit tail` shows recent
 records. For stronger guarantees, ship the files to central storage, or use telemetry.
 
 ## Team dashboard
 
-`ved ops --dir <folder>` turns a folder of people's audit or usage logs into a web page
+`vmax ops --dir <folder>` turns a folder of people's audit or usage logs into a web page
 with spend, activity, errors and safety decisions per person and project. See
-[Ved Ops](ops.md#for-a-team).
+[V-max Ops](ops.md#for-a-team).
 
 ## OpenTelemetry
 
-With `telemetry.otlp_endpoint`, Ved sends:
+With `telemetry.otlp_endpoint`, V-max sends:
 
 - **logs** (`POST {endpoint}/v1/logs`, OTLP/HTTP JSON): the audit records above as log records,
-  with attributes prefixed `ved.`; denials and errors have severity WARN;
-- **metrics** (`POST {endpoint}/v1/metrics`, every 30 s and at exit): `ved.tokens{model,type}`,
-  `ved.cost.usd{model}`, `ved.tool.calls{tool,result}`, `ved.tool.decisions{tool,decision}`.
+  with attributes prefixed `vmax.`; denials and errors have severity WARN;
+- **metrics** (`POST {endpoint}/v1/metrics`, every 30 s and at exit): `vmax.tokens{model,type}`,
+  `vmax.cost.usd{model}`, `vmax.tool.calls{tool,result}`, `vmax.tool.decisions{tool,decision}`.
 
-Resource attributes include `service.name=ved-code`, `service.version`, `user.name`,
+Resource attributes include `service.name=vmax`, `service.version`, `user.name`,
 `host.name` and anything in `telemetry.resource`. Header values may reference environment
 variables (`${VAR}`). Tool inputs are left out unless `include_inputs` is true.

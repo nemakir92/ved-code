@@ -1,5 +1,5 @@
-output "ved_url" {
-  description = "Ved for your team. Share this address."
+output "vmax_url" {
+  description = "V-max for your team. Share this address."
   value       = local.public_url
 }
 
@@ -19,17 +19,17 @@ output "region" {
 
 output "user_pool_id" {
   description = "The Cognito user pool (people's accounts)."
-  value       = aws_cognito_user_pool.ved.id
+  value       = aws_cognito_user_pool.vmax.id
 }
 
 output "google_redirect_uri" {
   description = "With signin = \"google\": add this as an Authorized redirect URI of your Google OAuth client."
-  value       = "https://${aws_cognito_user_pool_domain.ved.domain}.auth.${var.region}.amazoncognito.com/oauth2/idpresponse"
+  value       = "https://${aws_cognito_user_pool_domain.vmax.domain}.auth.${var.region}.amazoncognito.com/oauth2/idpresponse"
 }
 
 output "google_javascript_origin" {
   description = "With signin = \"google\": add this as an Authorized JavaScript origin of your Google OAuth client."
-  value       = "https://${aws_cognito_user_pool_domain.ved.domain}.auth.${var.region}.amazoncognito.com"
+  value       = "https://${aws_cognito_user_pool_domain.vmax.domain}.auth.${var.region}.amazoncognito.com"
 }
 
 output "backups_bucket" {

@@ -1,4 +1,4 @@
-"""A tiny OpenID Connect provider for Ved Server tests (needs the `cryptography` package).
+"""A tiny OpenID Connect provider for V-max Server tests (needs the `cryptography` package).
 
 It signs ID tokens with a fresh RSA key and checks PKCE and client authentication. The next
 sign-in's identity is set with POST /_next {"email", "hd", "sub", "email_verified", "nonce_override"}.
@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 PORT = int(sys.argv[1])
 ISSUER = f"http://127.0.0.1:{PORT}"
-CLIENT_ID, CLIENT_SECRET = "ved-test", "s3cret-value"
+CLIENT_ID, CLIENT_SECRET = "vmax-test", "s3cret-value"
 KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 NEXT = {"email": "ana@acme.com", "hd": "acme.com", "sub": "sub-ana", "email_verified": True}
 CODES = {}

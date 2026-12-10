@@ -1,7 +1,7 @@
 variable "name" {
   description = "Prefix for every resource name."
   type        = string
-  default     = "ved"
+  default     = "vmax"
 }
 
 variable "region" {
@@ -22,12 +22,12 @@ variable "extra_domains" {
 }
 
 variable "admin_email" {
-  description = "Your company email: made a Ved admin on first sign-in, and receives alarms and budget alerts."
+  description = "Your company email: made a V-max admin on first sign-in, and receives alarms and budget alerts."
   type        = string
 }
 
 variable "signin" {
-  description = "How people sign in: \"cognito\" (accounts you add with `ved-aws add-user`) or \"google\" (their Google Workspace accounts; needs google_client_id and google_client_secret)."
+  description = "How people sign in: \"cognito\" (accounts you add with `vmax-aws add-user`) or \"google\" (their Google Workspace accounts; needs google_client_id and google_client_secret)."
   type        = string
   default     = "cognito"
   validation {
@@ -65,22 +65,22 @@ variable "require_hd" {
   default     = false
 }
 
-variable "ved_version" {
-  description = "Ved version to run (its release tag is ved_release_tag_prefix + this, e.g. cloud-v0.12.0)."
+variable "vmax_version" {
+  description = "V-max version to run (its release tag is vmax_release_tag_prefix + this, e.g. v0.13.0)."
   type        = string
-  default     = "0.12.1"
+  default     = "0.13.0"
 }
 
-variable "ved_release_tag_prefix" {
-  description = "Release tags of the Ved build to run: cloud-v0.12.0 is the cloud branch's release of 0.12.0."
+variable "vmax_release_tag_prefix" {
+  description = "Prefix of V-max release tags (v0.13.0). Old AWS-only pre-releases used \"cloud-v\"."
   type        = string
-  default     = "cloud-v"
+  default     = "v"
 }
 
-variable "ved_release_repo" {
-  description = "GitHub repository that publishes Ved releases."
+variable "vmax_release_repo" {
+  description = "GitHub repository that publishes V-max releases."
   type        = string
-  default     = "nemakir92/ved-code"
+  default     = "nemakir92/vmax"
 }
 
 variable "instance_type" {

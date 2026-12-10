@@ -1,5 +1,5 @@
-"""End-to-end tests of Ved Server's cloud features (v0.12): single sign-on, terminal login
-(`ved login --server`), Git through the server, the internet allowlist and stopping the machine.
+"""End-to-end tests of V-max Server's cloud features (v0.12): single sign-on, terminal login
+(`vmax login --server`), Git through the server, the internet allowlist and stopping the machine.
 A fake OpenID provider (fake_oidc.py, needs `cryptography`) and a fake model API stand in.
 """
 import base64
@@ -76,9 +76,9 @@ class Cloud(unittest.TestCase):
         with open(p) as f:
             cfg = json.load(f)
         cfg["providers"]["anthropic"]["base_url"] = f"http://127.0.0.1:{fport}"
-        cfg["providers"]["anthropic"]["api_key_env"] = "VED_TEST_NO_SUCH_VAR"
+        cfg["providers"]["anthropic"]["api_key_env"] = "VMAX_TEST_NO_SUCH_VAR"
         cfg["sandbox"]["driver"] = "bwrap" if SANDBOX else "none"
-        cfg["sso"] = {"issuer": f"http://127.0.0.1:{cls.oport}", "client_id": "ved-test", "allowed_domains": ["acme.com"],
+        cfg["sso"] = {"issuer": f"http://127.0.0.1:{cls.oport}", "client_id": "vmax-test", "allowed_domains": ["acme.com"],
                       "admins": ["lead@acme.com"], "require_hd": True, "password_login": "admins"}
         cfg["git_hosts"] = [{"host": "git.acme.test", "kind": "gitlab", "url": f"http://127.0.0.1:{cls.oport}"}]
         cls.eport = free_port()
@@ -87,7 +87,7 @@ class Cloud(unittest.TestCase):
         with open(p, "w") as f:
             json.dump(cfg, f)
         subprocess.run([BIN, "server", "--data", cls.data, "set-key", "anthropic"], input=ORG_KEY + "\n", capture_output=True, text=True, timeout=30, check=True)
-        env = {**os.environ, "VED_SSO_CLIENT_SECRET": "s3cret-value"}
+        env = {**os.environ, "VMAX_SSO_CLIENT_SECRET": "s3cret-value"}
         args = [BIN, "server", "--data", cls.data, "start"] + ([] if SANDBOX else ["--allow-no-sandbox"])
         if os.geteuid() == 0:
             args.append("--allow-root")
@@ -126,17 +126,17 @@ class Cloud(unittest.TestCase):
         st, h, _ = raw(self.port, "GET", "/auth/sso?next=" + urllib.parse.quote(next_path))
         self.assertEqual(st, 303)
         loc = dict(h)["location"] if "location" in dict(h) else dict((k.lower(), v) for k, v in h)["location"]
-        state_cookie = cookies(h)["ved_sso"]
+        state_cookie = cookies(h)["vmax_sso"]
         u = urllib.parse.urlparse(loc)
         st, h2, _ = raw(self.oport, "GET", u.path + "?" + u.query)
         cb = dict((k.lower(), v) for k, v in h2)["location"]
         cu = urllib.parse.urlparse(cb)
-        hdr = {} if drop_state_cookie else {"cookie": f"ved_sso={state_cookie}"}
+        hdr = {} if drop_state_cookie else {"cookie": f"vmax_sso={state_cookie}"}
         st, h3, body = raw(self.port, "GET", cu.path + "?" + cu.query, hdr)
         c = Http("127.0.0.1", self.port)
-        sid = cookies(h3).get("ved_sid")
+        sid = cookies(h3).get("vmax_sid")
         if sid:
-            c.cookie = "ved_sid=" + sid
+            c.cookie = "vmax_sid=" + sid
         return st, body.decode(), c
 
     def turn(self, w, sid, text):
@@ -189,7 +189,7 @@ class Cloud(unittest.TestCase):
         self.next_identity(email="tim@acme.com", sub="sub-tim")
         _, _, tim = self.sso()
         home = os.path.join(self.tmp, "tim-home")
-        env = {**os.environ, "VED_HOME": home, "VED_NO_KEYCHAIN": "1", "BROWSER": "true", "PATH": "/usr/bin:/bin"}
+        env = {**os.environ, "VMAX_HOME": home, "VMAX_NO_KEYCHAIN": "1", "BROWSER": "true", "PATH": "/usr/bin:/bin"}
         p = subprocess.Popen([BIN, "login", "--server", f"http://127.0.0.1:{self.port}"], env=env, stderr=subprocess.PIPE, text=True)
         code = None
         for line in p.stderr:
@@ -208,7 +208,7 @@ class Cloud(unittest.TestCase):
         self.assertEqual(p.wait(timeout=30), 0)
         with open(os.path.join(home, "settings.json")) as f:
             s = json.load(f)
-        self.assertEqual(s["providers"]["anthropic"]["credential"], "ved-server")
+        self.assertEqual(s["providers"]["anthropic"]["credential"], "vmax-server")
         # The terminal's model calls go through the server, with the organisation's key.
         r = subprocess.run([BIN, "-p", "hello", "--model", "anthropic/claude-sonnet-5-5"], env=env, capture_output=True, text=True, timeout=120, cwd=self.tmp)
         self.assertIn("Hello from the fake model", r.stdout, r.stderr)
@@ -233,7 +233,7 @@ class Cloud(unittest.TestCase):
         w.recv()
         sid = w.call("session/create", {})["result"]["sessionId"]
         out, _ = self.turn(w, sid, "run: git ls-remote https://git.acme.test/acme/app.git 2>&1 | head -3; "
-                                   "grep -c glpat /opt/ved/gitconfig ~/.gitconfig 2>/dev/null; env | grep -ci glpat; git config user.email")
+                                   "grep -c glpat /opt/vmax/gitconfig ~/.gitconfig 2>/dev/null; env | grep -ci glpat; git config user.email")
         self.assertIn("gil@acme.com", out)
         self.assertNotIn(GIT_TOKEN, out)
         _, _, seen = raw(self.oport, "GET", "/_seen")
@@ -269,17 +269,17 @@ class Cloud(unittest.TestCase):
         self.next_identity(email="dee@acme.com", sub="sub-dee")
         _, _, dee = self.sso()
         self.assertEqual(dee.req("GET", "/api/me")[0], 200)
-        ved = lambda *a: subprocess.run([BIN, "server", "--data", self.data, *a], capture_output=True, text=True, timeout=30)
+        vmax = lambda *a: subprocess.run([BIN, "server", "--data", self.data, *a], capture_output=True, text=True, timeout=30)
         # A new sign-in provider gives a new identity: refused until the binding is reset.
         self.next_identity(email="dee@acme.com", sub="sub-dee-new-provider")
         self.assertEqual(self.sso()[0], 403)
-        self.assertEqual(ved("reset-sso", "dee@acme.com").returncode, 0)
+        self.assertEqual(vmax("reset-sso", "dee@acme.com").returncode, 0)
         st, _, dee2 = self.sso()
         self.assertEqual((st, dee2.req("GET", "/api/me")[0]), (200, 200))
         # Disabling signs out every browser at once.
-        self.assertEqual(ved("disable-user", "dee@acme.com").returncode, 0)
+        self.assertEqual(vmax("disable-user", "dee@acme.com").returncode, 0)
         self.assertEqual(dee2.req("GET", "/api/me")[0], 401)
-        self.assertNotEqual(ved("disable-user", "nobody@acme.com").returncode, 0)
+        self.assertNotEqual(vmax("disable-user", "nobody@acme.com").returncode, 0)
 
     def test_z_admin_can_stop_the_machine(self):
         st, _ = self.boss.req("POST", "/api/admin/stop-server")

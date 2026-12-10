@@ -52,7 +52,7 @@ data "aws_iam_policy_document" "site" {
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.ved.arn]
+      values   = [aws_cloudfront_distribution.vmax.arn]
     }
   }
 }
@@ -62,16 +62,16 @@ resource "aws_s3_bucket_policy" "site" {
   policy = data.aws_iam_policy_document.site.json
 }
 
-resource "aws_cloudfront_distribution" "ved" {
+resource "aws_cloudfront_distribution" "vmax" {
   enabled         = true
-  comment         = "Ved Server"
+  comment         = "V-max Server"
   price_class     = "PriceClass_200" # includes India
   http_version    = "http2"
   is_ipv6_enabled = true
-  web_acl_id      = var.enable_waf ? aws_wafv2_web_acl.ved[0].arn : null
+  web_acl_id      = var.enable_waf ? aws_wafv2_web_acl.vmax[0].arn : null
 
   origin {
-    origin_id   = "ved"
+    origin_id   = "vmax"
     domain_name = aws_eip.server.public_dns
     custom_origin_config {
       http_port                = 8080
@@ -94,7 +94,7 @@ resource "aws_cloudfront_distribution" "ved" {
   }
 
   default_cache_behavior {
-    target_origin_id         = "ved"
+    target_origin_id         = "vmax"
     viewer_protocol_policy   = "redirect-to-https"
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
     cached_methods           = ["GET", "HEAD"]
@@ -136,7 +136,7 @@ resource "aws_cloudfront_distribution" "ved" {
 
 # A light web firewall: per-address rate limit and AWS's list of known-bad addresses. (The
 # broader managed rule sets are left out on purpose: prompts full of code trip them.)
-resource "aws_wafv2_web_acl" "ved" {
+resource "aws_wafv2_web_acl" "vmax" {
   count    = var.enable_waf ? 1 : 0
   provider = aws.us_east_1
   name     = local.id

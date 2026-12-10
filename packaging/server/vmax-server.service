@@ -1,0 +1,37 @@
+# V-max Server as a systemd service. Install:
+#   sudo cp vmax-server.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now vmax-server
+# See docs/server.md.
+
+[Unit]
+Description=V-max Server (V-max for your team in the browser)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vmax
+Group=vmax
+ExecStart=/usr/local/bin/vmax server start --data /var/lib/vmax-server
+# Organisation API keys may also come from the environment (or set them in the admin page).
+EnvironmentFile=-/etc/vmax-server.env
+Restart=on-failure
+RestartSec=3
+# Lets V-max Server give each person their own memory and process limits.
+Delegate=yes
+# Each person's tools (compilers, test runners) run under this service.
+LimitNOFILE=65536
+TasksMax=infinity
+
+# Hardening that still lets bubblewrap build per-person sandboxes. Do not add
+# RestrictNamespaces=, PrivateUsers=, ProtectKernelTunables=, ProcSubset= or ProtectProc=:
+# sandboxes need user namespaces and their own /proc.
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vmax-server
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectControlGroups=no
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
