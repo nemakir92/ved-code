@@ -38,4 +38,10 @@ regex.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 tempfile.workspace = true
+axum = { version = "0.8.9", features = ["ws"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+argon2 = "0.5"
+aes-gcm = "0.10"
+ignore.workspace = true
+libc = "0.2.191"
 

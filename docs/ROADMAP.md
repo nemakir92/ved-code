@@ -71,6 +71,10 @@ Legend: ✅ shipped in Phase 1 · 🟡 partly shipped / available through an ext
 * Security: loopback by default, bearer token kept out of URLs sent to the server, Host check, strict CSP, GET only; `disable: ["ops"]` in managed policy.
 * Richer records for audit and OpenTelemetry too: model-call latency and cost, failed model calls by cause (`model_error`, `ved.model.errors`), approval wait time, surface and project.
 
+## v0.11: Ved Server ✅
+* `ved server`: accounts and invites, a bubblewrap sandbox per person, a key gateway with organisation or personal keys, monthly budgets and an allowed-model list, the web app (the VS Code chat view), an admin page with Ved Ops. See docs/server.md.
+* Next: sign-in with the company's identity provider (OIDC / SAML: Google Workspace, Microsoft Entra, Okta), an egress allowlist per sandbox, disk quotas, and running across several machines.
+
 ## Phase 2: richer local agent
 * ~~Streaming responses~~ (shipped in v0.5). ~~Extended thinking / reasoning-effort controls~~ (shipped in v0.8).
 * ~~Mid-run steering~~ — shipped with agent teams: the prompt stays live and messages are delivered at the agent's next step.

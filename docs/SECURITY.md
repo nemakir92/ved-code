@@ -126,3 +126,12 @@ allow-list in `deny.toml`, and crates from unknown registries or git sources all
   it on. Project settings can't, so a repository can't send your session to its own collector.
   Tool inputs are not exported unless `telemetry.include_inputs` is set.
 
+
+## Ved Server
+
+When Ved runs for many people on one machine ([docs/server.md](server.md)), the boundary between
+people is a bubblewrap sandbox per person, and API keys stay outside every sandbox behind a
+gateway that enforces budgets and an allowed-model list. Accounts use Argon2id passwords,
+single-use expiring links, hashed session tokens in HttpOnly SameSite=Strict cookies, CSRF and
+Origin checks and a strict Content-Security-Policy. See the security table in docs/server.md for
+the full list and the points to be aware of (shared network, one OS user, backups of `master.key`).

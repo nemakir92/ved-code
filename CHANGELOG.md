@@ -3,6 +3,25 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.11.0
+**Ved Server: Ved for your team in the browser** (`ved server`, see docs/server.md).
+- Accounts with Argon2id passwords, invite and password links (single use, expiring), admin and
+  member roles, sign-in rate limits, HttpOnly/SameSite cookies, CSRF and Origin checks, strict CSP.
+- A bubblewrap sandbox per person running `ved serve`, with a private workspace and home, a
+  read-only system, the organisation policy mounted read-only, per-person memory and process
+  limits (cgroup v2 with systemd `Delegate=yes`), and idle shutdown.
+- A model gateway: keys never enter a sandbox. Organisation keys (encrypted at rest with
+  AES-256-GCM, or from the server environment) or each person's own keys, chosen per person by an
+  admin; monthly budgets; an allowed-model list; a spend ledger counted from provider answers.
+- The web app reuses the VS Code chat view: streaming, thinking, approvals with diffs, plan
+  review, slash commands, @-mentions, pasted images, model and effort pickers, project folders,
+  conversation list with resume, several tabs on one session.
+- The admin page: people, invites, roles, keys, budgets, permission modes, allowed models, the
+  policy for every session, spend per day and person, running sessions, Ved Ops, an activity log.
+- `ved server init | start | add-user | reset-password | set-key | status`; a systemd unit and
+  Caddy and nginx examples in `packaging/server/`.
+- Ved Ops: the page works under a path and with a signed-in session as well as with a token.
+
 ## 0.10.1
 **The monitoring page is now Ved Ops.**
 - The command is `ved ops` (was `ved monitor`); the page title is "Ved Ops".

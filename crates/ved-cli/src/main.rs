@@ -9,6 +9,7 @@ mod login;
 mod ops;
 mod repl;
 mod serve;
+mod server;
 mod session;
 mod term;
 mod tracker;
@@ -337,6 +338,14 @@ enum Cmd {
         /// Page title (e.g. your team's name)
         #[arg(long, default_value = "Ved Ops")]
         title: String,
+    },
+    /// Ved Server: Ved for your team in the browser (accounts, sandboxes, key gateway, admin page)
+    Server {
+        /// Data folder (default: $VED_SERVER_DATA or /var/lib/ved-server)
+        #[arg(long, global = true)]
+        data: Option<PathBuf>,
+        #[command(subcommand)]
+        cmd: server::ServerCmd,
     },
     /// Scheduled background jobs with notifications
     Daemon {
@@ -809,6 +818,9 @@ async fn real_main(cli: Cli) -> Result<i32> {
                 }
             }
             return Ok(0);
+        }
+        Some(Cmd::Server { data, cmd }) => {
+            return server::run(cmd.clone(), server::data_dir(data.clone())).await;
         }
         Some(Cmd::Ops {
             port,

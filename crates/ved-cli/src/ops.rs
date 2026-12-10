@@ -36,7 +36,12 @@ pub fn log_files(dirs: &[PathBuf]) -> Vec<PathBuf> {
         for e in rd.flatten() {
             let p = e.path();
             let name = e.file_name().to_string_lossy().to_string();
-            if p.is_dir() {
+            // Links are not followed: a log folder can be written by others (Ved Server).
+            let Ok(ft) = e.file_type() else { continue };
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
                 sub.push(p);
             } else if name.starts_with("usage-") && name.ends_with(".jsonl") {
                 usage.push(p);

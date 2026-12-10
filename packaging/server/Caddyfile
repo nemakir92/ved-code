@@ -1,0 +1,6 @@
+# Caddy in front of Ved Server: automatic HTTPS, WebSockets and X-Forwarded-For.
+# Replace the name with your own; its DNS must point at this machine.
+ved.example.com {
+	reverse_proxy 127.0.0.1:8080
+	encode gzip
+}

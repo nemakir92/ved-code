@@ -11,6 +11,7 @@
 
 # Teams and organisations
 
+- [Ved Server: Ved for your team in the browser](server.md)
 - [Administration: policy, audit, telemetry](admin.md)
 - [Security model](SECURITY.md)
 

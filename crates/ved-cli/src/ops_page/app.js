@@ -97,8 +97,14 @@
     const main = $("main");
     main.classList.add("loading");
     try {
-      const r = await fetch("/api/summary?" + query(), { headers: { Authorization: "Bearer " + token() }, cache: "no-store" });
-      if (r.status === 401) { notice("This page needs the link printed by ", h("code", {}, "ved ops"), ". Open that link (it carries a one-time token) or restart the command."); return; }
+      // `ved ops` uses a token; inside Ved Server the admin's sign-in is enough.
+      const headers = token() ? { Authorization: "Bearer " + token() } : {};
+      const r = await fetch("api/summary?" + query(), { headers, cache: "no-store", credentials: "same-origin" });
+      if (r.status === 401 || r.status === 403) {
+        if (location.pathname.startsWith("/admin/ops")) notice("Your sign-in has expired. Sign in to Ved Server again.");
+        else notice("This page needs the link printed by ", h("code", {}, "ved ops"), ". Open that link (it carries a one-time token) or restart the command.");
+        return;
+      }
       if (!r.ok) throw new Error("HTTP " + r.status);
       const d = await r.json();
       state.data = d;

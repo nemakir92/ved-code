@@ -193,6 +193,22 @@ Each task runs in a fresh git repo through a headless `ved` (bypass mode, sandbo
 
 `--swebench` takes SWE-bench instance rows (JSONL), clones each repository at its base commit, lets the agent fix the issue and writes `predictions.jsonl` for the official harness (`python -m swebench.harness.run_evaluation …`), which grades the patches in its own containers. For **Terminal-Bench 2.0**, `python/ved_sdk/harbor_agent.py` plugs Ved into the Harbor runner: `harbor run -d terminal-bench@2.0 --agent-import-path ved_sdk.harbor_agent:VedAgent -m anthropic/claude-sonnet-5-5`.
 
+## Ved Server: Ved for your team in the browser
+
+`ved server` runs Ved for a whole company on one machine of yours. People sign in from a browser
+and work as they would in VS Code; each gets a private sandboxed workspace. API keys stay on the
+server: sessions reach models through a gateway that adds the organisation's key (or the person's
+own, if an admin allows it), enforces monthly budgets and an allowed-model list, and counts spend.
+Admins manage people, invites, keys, budgets, permission modes and the policy for every session
+from `/admin`, with [Ved Ops](docs/ops.md) built in.
+
+```bash
+sudo -u ved ved server init --data /var/lib/ved-server --public-url https://ved.example.com
+sudo systemctl enable --now ved-server     # packaging/server/ved-server.service
+```
+
+See [docs/server.md](docs/server.md) for installation, HTTPS, sizing and the security model.
+
 ## Editors and other front-ends: `ved serve`
 
 `ved serve` is the app server for every surface: `--stdio` for editor extensions, or a WebSocket on `127.0.0.1` that requires the token from `~/.ved/serve.json` and refuses browser origins you haven't allowed. It speaks JSON-RPC. You can create sessions, send messages and commands, stream events, interrupt agents, and answer approvals, plan reviews and confirmations. The full protocol is in [docs/PROTOCOL.md](docs/PROTOCOL.md).

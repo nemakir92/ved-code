@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Ved</title>
+<link rel="stylesheet" href="/static/server.css">
+<link rel="icon" href="/static/icon.png">
+</head>
+<body>
+<div class="admin">
+  <header>
+    <div class="brand"><img src="/static/icon.png" alt="">Ved admin</div>
+    <span class="grow"></span>
+    <span class="muted" id="server"></span>
+    <a href="/app">Back to chat</a>
+  </header>
+  <div class="tiles" id="tiles"></div>
+  <nav class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="people" aria-selected="true">People</button>
+    <button role="tab" data-tab="keys">API keys</button>
+    <button role="tab" data-tab="settings">Settings</button>
+    <button role="tab" data-tab="usage">Spend</button>
+    <button role="tab" data-tab="ops">Ved Ops</button>
+    <button role="tab" data-tab="log">Activity</button>
+  </nav>
+  <section id="tab-people" role="tabpanel"></section>
+  <section id="tab-keys" role="tabpanel" hidden></section>
+  <section id="tab-settings" role="tabpanel" hidden></section>
+  <section id="tab-usage" role="tabpanel" hidden></section>
+  <section id="tab-ops" role="tabpanel" hidden></section>
+  <section id="tab-log" role="tabpanel" hidden></section>
+</div>
+<script src="/static/admin.js"></script>
+</body>
+</html>

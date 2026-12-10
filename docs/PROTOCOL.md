@@ -57,3 +57,27 @@ allow rules, checks) is being ignored. Show the user, and re-create the session 
 ← {"jsonrpc":"2.0","method":"approval/request","params":{"requestId":"r12…","tool":"Edit","preview":"@@ …"}}
 → {"jsonrpc":"2.0","id":3,"method":"approval/respond","params":{"requestId":"r12…","decision":"once"}}
 ```
+
+## Through Ved Server
+
+[Ved Server](server.md) relays this protocol from the browser to each person's sandboxed
+`ved serve` over a WebSocket at `/ws` (signed-in cookie, same-site Origin). Differences:
+
+* `session/create`, `session/list` and `commands/list` take `project` (a folder name inside the
+  person's workspace, or empty for the workspace itself) instead of `cwd`; the server sets `cwd`.
+  `permissionMode` and `model` must be allowed by the admin. `session/create` results carry
+  `project`.
+* Refused: `auth/login` (keys are managed by the server), `shutdown`, and modes or models the
+  admin hasn't allowed.
+* Several tabs can share one person's sandbox. Notifications go to every tab, and an answer from
+  any tab settles an approval.
+
+Extra notifications from the server:
+
+| Method | Params |
+|---|---|
+| `server/hello` | `{sessions: [{sessionId, project}]}`: sessions already running, sent first. Open approval, plan and confirm requests follow, so a new tab can answer them |
+| `server/sessionStarted` | `{sessionId, project}`: another tab started a session |
+| `server/answered` | `{requestId, answer}`: a tab answered a request |
+| `server/runnerStopped` | `{reason}`: the sandbox stopped (idle, stopped by an admin, or an error) |
+| `server/error` | `{message}`: the sandbox could not start |
