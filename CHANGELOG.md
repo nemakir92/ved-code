@@ -3,6 +3,26 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.15.0
+**More from `/usage`**
+- Any period: `/usage 30d`, `week`, `month`, `last-month`, `2026-11`, `yesterday`, `all`, with a
+  bar per day (or per month for long periods), the average per day, and the top models, projects
+  and sessions.
+- A month-end forecast at the current pace, and when it would reach your monthly budget.
+- Prompt-cache savings: the share of prompt tokens read from the cache and what that saved, net
+  of the extra cost of cache writes.
+- The most expensive sessions, with their first message when the session is on this computer.
+- **Budgets**: `/usage budget daily <usd>` / `monthly <usd>` / `warn <percent>` / `off` / `allow`.
+  A notice at 80%; at 100% every agent of the session stops before its next request until you
+  allow it or raise the limit. Saved to `~/.vmax/settings.json`; repositories can't set it.
+- `/usage team` (team-server administrators): everyone's spend this month and the top models.
+  New endpoint `GET /api/usage/team`, authorised by the gateway token of an administrator.
+- `vmax usage [period] [--json | --csv]` from a shell; CSV has one line per model call and keeps
+  spreadsheet formulas from running.
+- The status line shows today's spend across all sessions next to the session cost, with the
+  share of your daily budget (yellow from the warning level, red at 100%).
+- Fixed: `/usage` counted prompt tokens twice when part of the prompt came from the cache.
+
 ## 0.14.1
 - New look for the startup banner: the V-max mark is now a bold ѵ (izhitsa) whose right arm
   kinks into a level flag, and the name is written ѵмαχ, both in the cyan → violet → pink

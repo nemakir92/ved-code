@@ -1469,6 +1469,26 @@ impl App {
             left.push(sep());
             left.push(Span::styled(c, dim));
         }
+        // Today's spend across all sessions (from the usage log), with the daily budget.
+        let budget = &self.session.ctx.budget;
+        let cfg = budget.settings();
+        let today = budget.spent().today;
+        let (this_session, _) = self.session.tracker.cost();
+        if today >= this_session + 0.005 || cfg.daily_usd.is_some() {
+            let mut label = format!("{} today", vmax_core::pricing::format_usd(today));
+            let mut style = dim;
+            if let Some(limit) = cfg.daily_usd.filter(|l| *l > 0.0) {
+                let f = today / limit;
+                label += &format!(" ({:.0}%)", f * 100.0);
+                if f >= 1.0 {
+                    style = Style::default().fg(theme::RED);
+                } else if f >= cfg.warn_at {
+                    style = Style::default().fg(theme::YELLOW);
+                }
+            }
+            left.push(sep());
+            left.push(Span::styled(label, style));
+        }
         if let Some(b) = &self.branch {
             left.push(sep());
             left.push(Span::styled(format!("⎇ {b}"), dim));

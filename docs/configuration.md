@@ -24,7 +24,8 @@ Settings are JSON, merged in this order (later wins, except where noted):
 | `reasoning` | `effort`, `thinking`, `show` and more; see [Reasoning and thinking](reasoning.md) |
 | `pricing` | USD per million tokens per model, for the cost display |
 | `context_window`, `compact_threshold`, `max_turns`, `max_output_tokens` | context and loop limits |
-| `usage_log` | `{enabled, dir, retention_months}`: the local usage log behind `vmax ops` (your settings only; see [V-max Ops](ops.md)) |
+| `usage_log` | `{enabled, dir, retention_months}`: the local usage log behind `vmax ops` and `/usage` (your settings only; see [V-max Ops](ops.md)) |
+| `budget` | `{daily_usd, monthly_usd, warn_at}`: your spending limits; a notice at `warn_at` (0.8), a stop before the next request at 100% (your settings only; set with `/usage budget`) |
 | `audit` | `{enabled, dir, include_inputs}`: local hash-chained audit log (your settings or policy only) |
 | `telemetry` | `{otlp_endpoint, headers, resource, include_inputs}`: OpenTelemetry export (your settings or policy only) |
 | `update_check` | daily new-version notice (your settings only) |

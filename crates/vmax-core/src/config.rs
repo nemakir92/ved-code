@@ -218,8 +218,10 @@ pub struct Settings {
     pub reasoning: crate::reasoning::ReasoningSettings,
     /// Local audit trail of permission decisions and tool calls.
     pub audit: crate::managed::AuditSettings,
-    /// Local usage log read by `vmax ops`.
+    /// Local usage log read by `vmax ops` and `/usage`.
     pub usage_log: crate::managed::UsageLogSettings,
+    /// Your own spending limits (see `budget.rs`).
+    pub budget: crate::budget::BudgetSettings,
     /// OpenTelemetry (OTLP/HTTP) export of the same records plus usage metrics.
     pub telemetry: crate::managed::TelemetrySettings,
     /// The organisation's managed policy, when one is deployed.
@@ -328,6 +330,7 @@ impl Default for Settings {
             reasoning: Default::default(),
             audit: Default::default(),
             usage_log: Default::default(),
+            budget: Default::default(),
             telemetry: Default::default(),
             managed: None,
         }
@@ -366,6 +369,7 @@ pub struct SettingsLayer {
     pub reasoning: Option<crate::reasoning::ReasoningLayer>,
     pub audit: Option<crate::managed::AuditSettings>,
     pub usage_log: Option<crate::managed::UsageLogSettings>,
+    pub budget: Option<crate::budget::BudgetSettings>,
     pub telemetry: Option<crate::managed::TelemetrySettings>,
 }
 
@@ -428,9 +432,19 @@ impl Settings {
             if let Some(u) = l.usage_log {
                 self.usage_log = u;
             }
-        } else if l.telemetry.is_some() || l.audit.is_some() || l.usage_log.is_some() {
-            warnings
-                .push("audit / telemetry / usage_log settings in project files are ignored".into());
+            // Your spending limits are yours: a repository must not be able to lift them.
+            if let Some(b) = l.budget {
+                self.budget = b;
+            }
+        } else if l.telemetry.is_some()
+            || l.audit.is_some()
+            || l.usage_log.is_some()
+            || l.budget.is_some()
+        {
+            warnings.push(
+                "audit / telemetry / usage_log / budget settings in project files are ignored"
+                    .into(),
+            );
         }
         if let Some(v) = l.update_check {
             // A repository must not be able to silence update notices.

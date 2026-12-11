@@ -781,6 +781,62 @@ class E2E(unittest.TestCase):
         finally:
             rpc.close()
 
+    def test_budget_stops_then_allow_and_usage_exports(self):
+        with open(os.path.join(self.home, "settings.json"), "w") as f:
+            # 10 prompt + 5 output tokens at $10,000/M make each mock call cost $0.15.
+            json.dump({"pricing": {"mock/m": {"input": 10000, "output": 10000}},
+                       "budget": {"daily_usd": 0.1}}, f)
+        script = os.path.join(self.tmp, "budget.json")
+        with open(script, "w") as f:
+            json.dump([[{"text": "one"}], [{"text": "two"}]], f)
+        env = {**os.environ, "VMAX_HOME": self.home, "VMAX_MOCK_SCRIPT": script, "VMAX_NO_KEYCHAIN": "1"}
+        rpc = self.Rpc(env, self.repo)
+        done = lambda m: m.get("method") == "session/event" and m["params"]["event"]["type"] == "done"
+        output = lambda m: m.get("method") == "session/output"
+        try:
+            sid = rpc.call("session/create", {"cwd": self.repo, "model": "mock/m"})["sessionId"]
+            rpc.call("session/send", {"sessionId": sid, "text": "first"})
+            self.assertEqual(rpc.until(done)[0]["params"]["event"]["result"], "one")
+            # over the daily budget: stopped before the next request
+            rpc.call("session/send", {"sessionId": sid, "text": "second"})
+            stopped = rpc.until(lambda m: m.get("method") == "session/event"
+                                and m["params"]["event"]["type"] == "notice"
+                                and "Stopped:" in m["params"]["event"]["message"])[0]
+            self.assertIn("daily budget of $0.10", stopped["params"]["event"]["message"])
+            rpc.until(lambda m: m.get("method") == "session/event"
+                      and m["params"]["event"].get("status") == "idle")
+            rpc.call("session/send", {"sessionId": sid, "text": "/usage budget"})
+            self.assertIn("$0.15 of $0.10", rpc.until(output)[0]["params"]["text"])
+            rpc.call("session/send", {"sessionId": sid, "text": "/usage budget allow"})
+            self.assertIn("going over is allowed", rpc.until(output)[0]["params"]["text"])
+            rpc.call("session/send", {"sessionId": sid, "text": "third"})
+            self.assertEqual(rpc.until(done)[0]["params"]["event"]["result"], "two")
+            rpc.call("session/send", {"sessionId": sid, "text": "/usage week"})
+            week = rpc.until(output)[0]["params"]["text"]
+            self.assertIn("the last 7 days", week)
+            self.assertIn("$0.30", week)
+            self.assertIn('"first"', week)  # top session shows its first message
+            rpc.call("session/send", {"sessionId": sid, "text": "/usage fortnight"})
+            self.assertIn("unknown period", rpc.until(output)[0]["params"]["text"])
+        finally:
+            rpc.close()
+        # `vmax usage` from a shell, and the budget saved by /usage budget stays in settings.json
+        env2 = {**os.environ, "VMAX_HOME": self.home}
+        j = json.loads(subprocess.run([BIN, "usage", "today", "--json"], env=env2, cwd=self.repo,
+                                      capture_output=True, text=True, timeout=30).stdout)
+        self.assertEqual(j["summary"]["total"]["calls"], 2)
+        self.assertAlmostEqual(j["summary"]["total"]["cost_usd"], 0.30, places=6)
+        self.assertEqual(j["budget"]["daily_usd"], 0.1)
+        csv_out = subprocess.run([BIN, "usage", "--csv", "today"], env=env2, cwd=self.repo,
+                                 capture_output=True, text=True, timeout=30).stdout.strip().splitlines()
+        self.assertEqual(len(csv_out), 3)
+        self.assertTrue(csv_out[0].startswith("ts,session,project,agent,model"))
+        text = subprocess.run([BIN, "usage"], env=env2, cwd=self.repo, capture_output=True, text=True, timeout=30).stdout
+        self.assertIn("This month", text)
+        self.assertNotIn("\x1b[", text)
+        bad = subprocess.run([BIN, "usage", "nonsense"], env=env2, cwd=self.repo, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(bad.returncode, 0)
+
     def test_serve_denial_feedback_and_untrusted_project(self):
         os.makedirs(os.path.join(self.repo, ".vmax"), exist_ok=True)
         with open(os.path.join(self.repo, ".vmax", "settings.json"), "w") as f:

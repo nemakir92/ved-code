@@ -80,6 +80,7 @@ pub fn router(st: Arc<AppState>) -> Router {
         .route("/api/cli/approve", post(cli_approve))
         .route("/api/cli/logout", post(cli_logout))
         .route("/api/usage", get(token_usage))
+        .route("/api/usage/team", get(token_team_usage))
         .route("/api/me/terminals", get(my_terminals))
         .route("/api/me/git", get(my_git))
         .route("/api/me/git/{host}", put(put_git).delete(drop_git))
@@ -1116,6 +1117,54 @@ async fn token_usage(State(st): St, headers: HeaderMap) -> ApiResult {
         "budget": budget_json(&st, &u),
         "days": days,
         "month_start": month_start(),
+    })))
+}
+
+/// `/usage team`: everyone's spend this month, for admins, by gateway token.
+async fn token_team_usage(State(st): St, headers: HeaderMap) -> ApiResult {
+    let u = gateway::token_user(&st, &headers).map_err(|(c, m)| ApiError(c, m.into()))?;
+    if !u.is_admin() {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "only administrators can see the team's usage".into(),
+        ));
+    }
+    let rs = st.runtime_settings();
+    let since = month_start();
+    let spend: HashMap<i64, Value> = st
+        .db
+        .spend_by_user(since)?
+        .into_iter()
+        .map(|v| (v["user_id"].as_i64().unwrap_or(0), v))
+        .collect();
+    let mut users: Vec<Value> = st
+        .db
+        .users()?
+        .into_iter()
+        .map(|p| {
+            let limit = if p.key_mode == "own" {
+                None
+            } else {
+                p.budget_usd.or(rs.default_budget_usd)
+            };
+            let m = spend.get(&p.id).cloned().unwrap_or(
+                json!({"calls": 0, "cost_usd": 0.0, "org_cost_usd": 0.0, "tokens": 0, "errors": 0}),
+            );
+            json!({"username": p.username, "name": p.name, "active": p.active,
+                   "key_mode": p.key_mode, "limit_usd": limit, "month": m})
+        })
+        .collect();
+    users.sort_by(|a, b| {
+        b["month"]["cost_usd"]
+            .as_f64()
+            .unwrap_or(0.0)
+            .total_cmp(&a["month"]["cost_usd"].as_f64().unwrap_or(0.0))
+    });
+    Ok(Json(json!({
+        "month_start": since,
+        "users": users,
+        "models": st.db.spend_by_model(since)?,
+        "days": st.db.spend_by_day(since, None)?,
     })))
 }
 

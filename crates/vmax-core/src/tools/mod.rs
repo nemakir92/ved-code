@@ -189,6 +189,8 @@ pub struct ToolCtx {
     pub lsp: Option<Arc<crate::lsp::LspManager>>,
     /// Audit trail / telemetry, when configured.
     pub audit: Option<Arc<crate::audit::Audit>>,
+    /// Your daily / monthly spending limits, shared by every agent of the session.
+    pub budget: Arc<crate::budget::Budget>,
 }
 
 impl ToolCtx {

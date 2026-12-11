@@ -323,6 +323,17 @@ enum Cmd {
     },
     /// Show the organisation policy (managed settings) in force, if any
     Policy,
+    /// What model calls cost: today, this week, this month or any period; export as JSON or CSV
+    Usage {
+        /// today, yesterday, week, month, last-month, all, a number of days (30d) or a month (2026-11)
+        period: Option<String>,
+        /// Print the summary as JSON
+        #[arg(long, conflicts_with = "csv")]
+        json: bool,
+        /// Print one line per model call as CSV (for spreadsheets)
+        #[arg(long)]
+        csv: bool,
+    },
     /// Open a local web page with usage, cost, speed, errors and safety decisions
     Ops {
         /// Port to listen on (0 = any free port)
@@ -835,6 +846,19 @@ async fn real_main(cli: Cli) -> Result<i32> {
         }
         Some(Cmd::Server { data, cmd }) => {
             return server::run(cmd.clone(), server::data_dir(data.clone())).await;
+        }
+        Some(Cmd::Usage { period, json, csv }) => {
+            let s = config::load(&find_project_root(&cwd), false)?.settings;
+            let out = usage::cli(&s, period.as_deref(), *json, *csv)?;
+            if *json || *csv {
+                print!("{}", out.trim_end());
+                println!();
+            } else {
+                let plain = std::env::var_os("NO_COLOR").is_some()
+                    || !std::io::IsTerminal::is_terminal(&std::io::stdout());
+                println!("{}", if plain { serve::strip_ansi(&out) } else { out });
+            }
+            return Ok(0);
         }
         Some(Cmd::Ops {
             port,

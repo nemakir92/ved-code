@@ -3,6 +3,7 @@
 
 pub mod agent;
 pub mod audit;
+pub mod budget;
 pub mod checkpoint;
 pub mod checks;
 pub mod compaction;

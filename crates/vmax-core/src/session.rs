@@ -74,6 +74,27 @@ impl SessionStore {
         })
     }
 
+    /// The first message of session `id` in any project on this computer, for listings
+    /// such as `/usage`'s top sessions.
+    pub fn preview_any(id: &str) -> Option<String> {
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return None;
+        }
+        let projects = crate::config::vmax_home().join("projects");
+        for e in std::fs::read_dir(projects).ok()?.flatten() {
+            let p = e.path().join("sessions").join(format!("{id}.jsonl"));
+            if p.is_file() {
+                let text = Self::load_path(&p)
+                    .ok()?
+                    .into_iter()
+                    .map(|m| m.text())
+                    .find(|t| !t.trim().is_empty())?;
+                return Some(text.split_whitespace().collect::<Vec<_>>().join(" "));
+            }
+        }
+        None
+    }
+
     pub fn latest_id(project_dir: &Path) -> Option<String> {
         Self::list(project_dir).into_iter().next().map(|s| s.id)
     }

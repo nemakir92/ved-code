@@ -158,7 +158,8 @@ page shows the same code). The token lasts 90 days, works only for the gateway (
 person's budget and the model allowlist), is listed in Settings with a Revoke button, and stops
 working when the account is disabled. The person's own stored keys are untouched. Besides the
 gateway, it can read only the person's own spend and budget (`GET /api/usage`), which `/usage`
-shows in the terminal and in the web app.
+shows in the terminal and in the web app; for administrators, also everyone's spend this month
+(`GET /api/usage/team`, behind `/usage team`).
 
 ## Git
 

@@ -332,7 +332,7 @@ fn settings_path() -> std::path::PathBuf {
     config::vmax_home().join("settings.json")
 }
 
-fn read_settings_json() -> Result<serde_json::Value> {
+pub(crate) fn read_settings_json() -> Result<serde_json::Value> {
     let p = settings_path();
     let v: serde_json::Value = std::fs::read_to_string(&p)
         .ok()
@@ -347,7 +347,7 @@ fn read_settings_json() -> Result<serde_json::Value> {
     Ok(v)
 }
 
-fn write_settings_json(v: &serde_json::Value) -> Result<()> {
+pub(crate) fn write_settings_json(v: &serde_json::Value) -> Result<()> {
     let p = settings_path();
     std::fs::create_dir_all(config::vmax_home())?;
     let tmp = p.with_extension("json.tmp");

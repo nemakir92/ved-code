@@ -658,6 +658,25 @@ impl Db {
         Ok(v)
     }
 
+    /// Totals per model since `since`, most expensive first.
+    pub fn spend_by_model(&self, since: i64) -> Result<Vec<Value>> {
+        let c = self.c();
+        let mut st = c.prepare(
+            "SELECT provider || '/' || model AS m, COUNT(*), COALESCE(SUM(cost_usd),0), \
+                    COALESCE(SUM(input_tokens + output_tokens),0) \
+             FROM ledger WHERE ts >= ?1 GROUP BY m ORDER BY 3 DESC",
+        )?;
+        let v = st
+            .query_map([since], |r| {
+                Ok(
+                    json!({"model": r.get::<_, String>(0)?, "calls": r.get::<_, i64>(1)?,
+                          "cost_usd": r.get::<_, f64>(2)?, "tokens": r.get::<_, i64>(3)?}),
+                )
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(v)
+    }
+
     pub fn spend_by_day(&self, since: i64, user: Option<i64>) -> Result<Vec<Value>> {
         let c = self.c();
         let mut st = c.prepare(

@@ -226,6 +226,16 @@ class Cloud(unittest.TestCase):
         self.assertGreater(sum(d["calls"] for d in u["days"]), 0)
         self.assertEqual(anon.req("GET", "/api/usage")[0], 401)
         self.assertEqual(anon.req("GET", "/api/usage", headers={"x-api-key": "vcli-nope"})[0], 401)
+        # /usage team: administrators only, by token
+        st, err = anon.req("GET", "/api/usage/team", headers={"x-api-key": token})
+        self.assertEqual(st, 403, err)
+        uid = tim.req("GET", "/api/me")[1]["user"]["id"]
+        self.assertEqual(self.boss.req("PATCH", f"/api/admin/users/{uid}", {"role": "admin"})[0], 200)
+        st, team = anon.req("GET", "/api/usage/team", headers={"x-api-key": token})
+        self.assertEqual(st, 200, team)
+        mine = [x for x in team["users"] if x["username"] == "tim@acme.com"][0]
+        self.assertGreater(mine["month"]["cost_usd"], 0)
+        self.assertTrue(any(m["model"].startswith("anthropic/") for m in team["models"]))
         from test_e2e import E2E
         rpc = E2E.Rpc(env, self.tmp)
         try:
@@ -233,6 +243,9 @@ class Cloud(unittest.TestCase):
             rpc.call("session/send", {"sessionId": s["sessionId"], "text": "/usage"})
             out, _ = rpc.until(lambda m: m.get("method") == "session/output" and "Usage" in m["params"]["text"])
             self.assertIn("Team server (tim@acme.com)", out["params"]["text"])
+            rpc.call("session/send", {"sessionId": s["sessionId"], "text": "/usage team"})
+            out, _ = rpc.until(lambda m: m.get("method") == "session/output" and "Team usage" in m["params"]["text"])
+            self.assertIn("tim@acme.com", out["params"]["text"])
         finally:
             rpc.close()
         self.assertEqual(len(tim.req("GET", "/api/me/terminals")[1]["terminals"]), 1)

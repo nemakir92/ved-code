@@ -321,6 +321,16 @@ impl Agent {
                     });
                 }
             }
+            match self.ctx.budget.check() {
+                crate::budget::Verdict::Stop(msg) => {
+                    self.emit(AgentEvent::Notice {
+                        message: msg.clone(),
+                    });
+                    return Ok(msg);
+                }
+                crate::budget::Verdict::Warn(msg) => self.emit(AgentEvent::Notice { message: msg }),
+                crate::budget::Verdict::Ok => {}
+            }
             let req = CompletionRequest {
                 model: self.model.clone(),
                 system: self.system(),
@@ -389,6 +399,11 @@ impl Agent {
             };
             self.usage += resp.usage;
             self.last_prompt_tokens = resp.usage.input_tokens as usize;
+            if let Some(price) = crate::pricing::lookup(&self.ctx.settings, &self.provider_spec) {
+                self.ctx
+                    .budget
+                    .add(crate::pricing::cost(&resp.usage, &price));
+            }
             if let Some(a) = &self.ctx.audit {
                 let u = resp.usage;
                 let m = self.provider_spec.as_str();

@@ -517,9 +517,11 @@ pub async fn build(opts: RuntimeOptions) -> Result<Runtime> {
                 "sandbox": format!("{sandbox_kind:?}"), "resumed": opts.resume.is_some() || opts.continue_latest}),
         );
     }
+    let budget = crate::budget::Budget::from_settings(&settings);
     let ctx = ToolCtx {
         lsp,
         audit,
+        budget,
         agent_name: "main".into(),
         cwd: cwd.clone(),
         project_dir: pdir.clone(),

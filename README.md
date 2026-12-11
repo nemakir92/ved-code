@@ -272,7 +272,7 @@ backend ── SendMessage ──► frontend: "endpoint is GET /api/items, retu
 
 `vmax` opens a full-screen interface: a scrolling transcript with rendered markdown and syntax-highlighted code, tool calls with collapsible output, coloured diffs, a live todo list, and a multi-line input box. Approvals appear in place of the input box with a **diff preview of the exact change**: `y` allow once, `a` always allow (for this session), `n` deny and type what the agent should do instead. Plans in plan mode are approved the same way.
 
-The status line shows the model, how full the context window is, **session cost in USD**, git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model, and `/usage` shows what today, the last 7 days and this month cost (by day, model and project, from the local usage log), plus your monthly budget when you're signed in to a team server; prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
+The status line shows the model, how full the context window is, **session cost in USD** (and today's spend across all sessions, with your daily budget), git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model; `/usage` covers everything on this computer (see [Usage and budgets](#usage-and-budgets)). Prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
 
 | Keys | |
 |---|---|
@@ -284,6 +284,16 @@ The status line shows the model, how full the context window is, **session cost 
 | `ctrl+o` · `ctrl+l` · `tab` | expand tool output · redraw · complete a `/command` |
 
 `vmax --classic` (or `VMAX_CLASSIC=1`) keeps the line-based prompt; it is also used automatically when the terminal can't host the full-screen view.
+
+## Usage and budgets
+
+`/usage` adds up every model call on this computer from the local usage log (`~/.vmax/usage`, numbers only, never prompts):
+
+* **Overview**: this session, today, the last 7 days and this month; a bar per day; a **month-end forecast** at the current pace; how much of your prompts came from the **cache** and what that saved; the **most expensive sessions** (with their first message) and the top models and projects.
+* **Any period**: `/usage 30d`, `week`, `month`, `last-month`, `2026-11`, `yesterday`, `all`.
+* **Your budget**: `/usage budget daily 5` and/or `/usage budget monthly 100` (saved to `~/.vmax/settings.json`). You get a notice at 80% (`/usage budget warn 70` to change it); at 100% the agent stops before its next request (teammates and subagents too) until you run `/usage budget allow` for the rest of the day / month, or raise the limit. `/usage budget off` removes it. Only your own settings can set a budget, never a repository's.
+* **Team server**: signed in with `vmax login --server`, `/usage` also shows your monthly budget there, and **`/usage team`** shows everyone's spend and the top models (administrators only).
+* **From a shell**: `vmax usage [period]`, `vmax usage month --json` for scripts, `vmax usage 30d --csv > usage.csv` (one line per call) for spreadsheets.
 
 ## Interactive commands
 
