@@ -3,6 +3,12 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.14.1
+- New look for the startup banner: the V-max mark is now a bold ѵ (izhitsa) whose right arm
+  kinks into a level flag, and the name is written ѵмαχ, both in the cyan → violet → pink
+  gradient. Narrow terminals show a single ѵ. The product is still called V-max and the
+  command is still `vmax`.
+
 ## 0.14.0
 - **`/usage`**: what this session, today, the last 7 days and this month cost, with tokens,
   calls and sessions, a bar per day for the last week, and this month's top models and

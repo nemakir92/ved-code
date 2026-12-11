@@ -1,19 +1,23 @@
-//! Startup banner: the V-max mark (a four-point star in orbit) rendered in braille with a
-//! cyan → violet → pink gradient, plus a rounded info panel. Respects NO_COLOR and narrow terminals.
+//! Startup banner: the V-max mark (a bold ѵ whose right arm kinks into a level flag) rendered
+//! in braille with a cyan → violet → pink gradient, the ѵмαχ wordmark, and a rounded info panel.
+//! Respects NO_COLOR and narrow terminals.
 
 use std::path::Path;
 
 pub const LOGO: [&str; 9] = [
-    "            ⢀⡀      ⢠⣧   ",
-    "            ⢸⡇   ⢀⣀⣀⣀⣃⣀⡀ ",
-    "           ⡀⣼⣧⠰⠞⠛⠋⠉⠉⠉⠉⠉⢹⡆",
-    "      ⢀⣠⡴⠾⠛⢁⣿⣿⡀      ⢀⣴⠟⠁",
-    "   ⢀⣠⠶⠛⠁⠰⠶⢾⣿⣿⣿⣿⡷⠶⠆⢀⣤⠶⠋⠁  ",
-    " ⢀⣴⠟⠁      ⠈⣿⣿⣁⣤⡶⠞⠋⠁     ",
-    " ⠸⣇⣀⣀⣀⣀⣀⣠⣤⡴⠶⢿⡟⠉        ⠺⠂",
-    "  ⠈⠉⠉⢉⡉⠉⠁   ⢸⡇           ",
-    "     ⠺⠗     ⠈⠁           ",
+    "  ⣿⣿⣿⣷⡀        ⢀⣾⣿⣿⣿⣿⣿⣿⣿⡇",
+    "  ⠘⣿⣿⣿⣷⡀      ⢀⣾⣿⡿⠛⠛⠛⠛⠛⠛⠃",
+    "   ⠸⣿⣿⣿⣧     ⢀⣾⣿⣿⠃",
+    "    ⠹⣿⣿⣿⣧   ⢀⣼⣿⣿⠃",
+    "     ⢻⣿⣿⣿⣧  ⣼⣿⣿⠇",
+    "      ⢻⣿⣿⣿⣧⣼⣿⣿⠏",
+    "      ⠈⢿⣿⣿⣿⣿⣿⡏",
+    "       ⠘⣿⣿⣿⣿⡟",
+    "        ⠈⠉⠉⠉",
 ];
+
+/// The name as the banner writes it: Izhitsa, Cyrillic em, Greek alpha and chi.
+pub const WORDMARK: &str = "ѵмαχ";
 
 const STOPS: [(f32, (u8, u8, u8)); 3] = [
     (0.0, (34, 211, 238)),
@@ -181,7 +185,7 @@ pub fn render(info: &BannerInfo) -> String {
     };
     let title = format!(
         "{}  {d}v{}{r}",
-        gradient("V-max", 0.0, 1.0, mode).replace("\x1b[38", &format!("{b}\x1b[38")),
+        gradient(WORDMARK, 0.0, 1.0, mode).replace("\x1b[38", &format!("{b}\x1b[38")),
         info.version
     );
     let rows: Vec<String> = vec![
@@ -221,7 +225,7 @@ pub fn render(info: &BannerInfo) -> String {
         out += &format!("{acc}╰{}╯{r}\n", "─".repeat(inner + 2));
     } else {
         // Narrow terminal: compact one-glyph banner.
-        out += &format!("{} {}\n", gradient("✦", 0.3, 0.3, mode), rows[1]);
+        out += &format!("{} {}\n", gradient("ѵ", 0.3, 0.3, mode), rows[1]);
         for row in &rows[4..8] {
             out += &format!("  {row}\n");
         }
@@ -238,4 +242,49 @@ pub fn render(info: &BannerInfo) -> String {
 
 fn dirs_home() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME").map(std::path::PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plain(s: &str) -> String {
+        let mut out = String::new();
+        let mut esc = false;
+        for c in s.chars() {
+            if esc {
+                esc = c != 'm';
+            } else if c == '\x1b' {
+                esc = true;
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn banner_shows_the_mark_and_wordmark_in_a_closed_frame() {
+        let info = BannerInfo {
+            version: "9.9.9",
+            model: "anthropic/claude-x",
+            mode: "default",
+            sandbox: "bubblewrap",
+            cwd: Path::new("/tmp/project"),
+            session: "abcd1234",
+            resumed: 0,
+            has_instructions: true,
+        };
+        let out = plain(&render(&info));
+        assert!(out.contains("ѵмαχ  v9.9.9"), "{out}");
+        assert!(out.contains(LOGO[0].trim()));
+        // every framed line is the same width, so the box closes
+        let framed: Vec<usize> = out
+            .lines()
+            .filter(|l| l.starts_with(['╭', '│', '╰']))
+            .map(|l| l.chars().count())
+            .collect();
+        assert_eq!(framed.len(), LOGO.len() + 2);
+        assert!(framed.iter().all(|w| *w == framed[0]), "{out}");
+    }
 }
