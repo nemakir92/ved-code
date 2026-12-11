@@ -272,7 +272,7 @@ backend ── SendMessage ──► frontend: "endpoint is GET /api/items, retu
 
 `vmax` opens a full-screen interface: a scrolling transcript with rendered markdown and syntax-highlighted code, tool calls with collapsible output, coloured diffs, a live todo list, and a multi-line input box. Approvals appear in place of the input box with a **diff preview of the exact change**: `y` allow once, `a` always allow (for this session), `n` deny and type what the agent should do instead. Plans in plan mode are approved the same way.
 
-The status line shows the model, how full the context window is, **session cost in USD**, git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model; prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
+The status line shows the model, how full the context window is, **session cost in USD**, git branch, permission mode, sandbox state and how many teammates are busy. `/cost` breaks the cost down per agent and model, and `/usage` shows what today, the last 7 days and this month cost (by day, model and project, from the local usage log), plus your monthly budget when you're signed in to a team server; prices are built in for current Claude and GPT models and can be set for any model with `"pricing": {"corp/coder-large": {"input": 1.0, "output": 3.0}}` (USD per million tokens). Local models cost nothing.
 
 | Keys | |
 |---|---|
@@ -290,7 +290,7 @@ The status line shows the model, how full the context window is, **session cost 
 ```
 /agent  /agent <name>  /team  /msg <name> <text>  /stop <name|all>      y / a / n → answer approvals
 /help  /status  /copy  /model [p/m]  /mode [m]  /plan  /review  /security-review  /init  /commit  /pr
-/compact [focus]  /context  /cost  /checkpoints  /rewind <n>  /snapshot  /snapshots  /restore <ref>
+/compact [focus]  /context  /cost  /usage  /checkpoints  /rewind <n>  /snapshot  /snapshots  /restore <ref>
 /memory  /remember <fact>  /todos  /skills  /agents  /commands  /mcp  /permissions  /allow <rule>
 /sessions  /clear  /exit        # <note> → memory     @file / @image.png → attach     ctrl+c → interrupt
 ```

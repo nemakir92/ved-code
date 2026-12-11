@@ -126,13 +126,12 @@ pub fn model_allowed(allowed: &[String], provider: &str, model: &str) -> bool {
             .any(|a| !a.trim().is_empty() && spec.starts_with(a.trim()))
 }
 
-pub async fn handle(
-    State(st): State<Arc<AppState>>,
-    Path((provider, rest)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response<Body> {
-    let started = Instant::now();
+/// The person behind a gateway token: a sandbox's (runner) token or a terminal's (`vmax login
+/// --server`), sent as `x-api-key` or `Authorization: Bearer`.
+pub fn token_user(
+    st: &AppState,
+    headers: &HeaderMap,
+) -> Result<super::db::User, (StatusCode, &'static str)> {
     let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
     let presented = h("x-api-key")
         .map(String::from)
@@ -142,20 +141,36 @@ pub async fn handle(
                 .map(String::from)
         })
         .unwrap_or_default();
-    // A sandbox's token, or a terminal's (`vmax login --server`).
+    if presented.is_empty() {
+        return Err((StatusCode::UNAUTHORIZED, "unknown or expired gateway token"));
+    }
     let th = crypto::token_hash(&presented);
-    let user = if let Some(user_id) = st.runners.user_for_token(&th) {
+    if let Some(user_id) = st.runners.user_for_token(&th) {
         match st.db.user(user_id) {
-            Ok(Some(u)) if u.active => u,
-            _ => return error(StatusCode::FORBIDDEN, "this account is disabled"),
+            Ok(Some(u)) if u.active => Ok(u),
+            _ => Err((StatusCode::FORBIDDEN, "this account is disabled")),
         }
     } else if presented.starts_with("vcli-") {
-        match st.db.cli_token_user(&th) {
-            Some(u) => u,
-            None => return error(StatusCode::UNAUTHORIZED, "this terminal's sign-in has expired or was revoked: run `vmax login --server` again"),
-        }
+        st.db.cli_token_user(&th).ok_or((
+            StatusCode::UNAUTHORIZED,
+            "this terminal's sign-in has expired or was revoked: run `vmax login --server` again",
+        ))
     } else {
-        return error(StatusCode::UNAUTHORIZED, "unknown or expired gateway token");
+        Err((StatusCode::UNAUTHORIZED, "unknown or expired gateway token"))
+    }
+}
+
+pub async fn handle(
+    State(st): State<Arc<AppState>>,
+    Path((provider, rest)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response<Body> {
+    let started = Instant::now();
+    let h = |k: &str| headers.get(k).and_then(|v| v.to_str().ok());
+    let user = match token_user(&st, &headers) {
+        Ok(u) => u,
+        Err((code, msg)) => return error(code, msg),
     };
     st.touch();
     let Some(pcfg) = st.cfg.providers.get(&provider).cloned() else {

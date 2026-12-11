@@ -79,6 +79,7 @@ pub fn router(st: Arc<AppState>) -> Router {
         .route("/api/cli/info", get(cli_info))
         .route("/api/cli/approve", post(cli_approve))
         .route("/api/cli/logout", post(cli_logout))
+        .route("/api/usage", get(token_usage))
         .route("/api/me/terminals", get(my_terminals))
         .route("/api/me/git", get(my_git))
         .route("/api/me/git/{host}", put(put_git).delete(drop_git))
@@ -1102,6 +1103,20 @@ fn budget_json(st: &AppState, u: &User) -> Value {
         u.budget_usd.or(rs.default_budget_usd)
     };
     json!({"limit_usd": limit, "spent_usd": st.db.org_spend(u.id, month_start()), "key_mode": u.key_mode})
+}
+
+/// `/usage` in a terminal or a sandbox: this person's spend and budget, by gateway token (not
+/// by browser session), so it works wherever their models already do.
+async fn token_usage(State(st): St, headers: HeaderMap) -> ApiResult {
+    let u = gateway::token_user(&st, &headers).map_err(|(c, m)| ApiError(c, m.into()))?;
+    let since = month_start().min(now() - 6 * 86400);
+    let days = st.db.spend_by_day(since, Some(u.id))?;
+    Ok(Json(json!({
+        "user": u.username,
+        "budget": budget_json(&st, &u),
+        "days": days,
+        "month_start": month_start(),
+    })))
 }
 
 async fn me(State(st): St, headers: HeaderMap) -> ApiResult {

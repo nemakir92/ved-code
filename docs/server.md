@@ -156,7 +156,9 @@ vmax logout --server                            # revokes the token, restores ow
 The terminal shows a code; the person approves it in a browser where they are signed in (the
 page shows the same code). The token lasts 90 days, works only for the gateway (within the
 person's budget and the model allowlist), is listed in Settings with a Revoke button, and stops
-working when the account is disabled. The person's own stored keys are untouched.
+working when the account is disabled. The person's own stored keys are untouched. Besides the
+gateway, it can read only the person's own spend and budget (`GET /api/usage`), which `/usage`
+shows in the terminal and in the web app.
 
 ## Git
 

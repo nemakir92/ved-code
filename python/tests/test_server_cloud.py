@@ -215,6 +215,26 @@ class Cloud(unittest.TestCase):
         with open(self.fake_log) as f:
             self.assertEqual(json.loads(f.readlines()[-1])["key"], ORG_KEY)
         self.assertGreater(tim.req("GET", "/api/me")[1]["budget"]["spent_usd"], 0)
+        # /usage: the server answers with the terminal's own token, not a browser session.
+        with open(os.path.join(home, "credentials.json")) as f:
+            token = json.load(f)["vmax-server"]
+        anon = Http("127.0.0.1", self.port)
+        st, u = anon.req("GET", "/api/usage", headers={"x-api-key": token})
+        self.assertEqual(st, 200, u)
+        self.assertEqual(u["user"], "tim@acme.com")
+        self.assertGreater(u["budget"]["spent_usd"], 0)
+        self.assertGreater(sum(d["calls"] for d in u["days"]), 0)
+        self.assertEqual(anon.req("GET", "/api/usage")[0], 401)
+        self.assertEqual(anon.req("GET", "/api/usage", headers={"x-api-key": "vcli-nope"})[0], 401)
+        from test_e2e import E2E
+        rpc = E2E.Rpc(env, self.tmp)
+        try:
+            s = rpc.call("session/create", {"cwd": self.tmp, "model": "anthropic/claude-sonnet-5-5"})
+            rpc.call("session/send", {"sessionId": s["sessionId"], "text": "/usage"})
+            out, _ = rpc.until(lambda m: m.get("method") == "session/output" and "Usage" in m["params"]["text"])
+            self.assertIn("Team server (tim@acme.com)", out["params"]["text"])
+        finally:
+            rpc.close()
         self.assertEqual(len(tim.req("GET", "/api/me/terminals")[1]["terminals"]), 1)
         # Signing out revokes the token and puts the settings back.
         subprocess.run([BIN, "logout", "--server"], env=env, capture_output=True, text=True, timeout=30, check=True)

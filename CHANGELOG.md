@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org); before 1.0, minor
 versions may change behaviour.
 
+## 0.14.0
+- **`/usage`**: what this session, today, the last 7 days and this month cost, with tokens,
+  calls and sessions, a bar per day for the last week, and this month's top models and
+  projects. It reads the local usage log (`~/.vmax/usage`, on by default), so it covers every
+  session on this computer, not just the open one.
+- Signed in to a team server (`vmax login --server`, or the web app's sandboxes)? `/usage` also
+  shows your monthly budget there: spent, limit and what's left, counted by the server across
+  all your terminals and the web app. New endpoint `GET /api/usage`, authorised by the same
+  token as the model gateway.
+
 ## 0.13.0
 **Ved is now V-max.** A clean break, like the rename from Venus Code: nothing is migrated.
 - The command is `vmax` (`vmax login --server`, `vmax server`, `vmax ops`, …); the home folder

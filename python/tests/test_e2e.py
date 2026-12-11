@@ -762,6 +762,15 @@ class E2E(unittest.TestCase):
             out, _ = rpc.until(lambda m: m.get("method") == "session/output")
             self.assertIn("Session cost", out["params"]["text"])
             self.assertNotIn("\x1b[", out["params"]["text"])
+            # /usage reads the usage log, which already has this session's model calls
+            rpc.call("session/send", {"sessionId": sid, "text": "/usage"})
+            out, _ = rpc.until(lambda m: m.get("method") == "session/output" and "Usage" in m["params"]["text"])
+            u = out["params"]["text"]
+            for want in ("This session", "Today", "Last 7 days", "This month", "This month by model"):
+                self.assertIn(want, u)
+            self.assertRegex(u, r"Today .* calls? ")
+            self.assertNotIn("Team server", u)
+            self.assertNotIn("\x1b[", u)
             h = rpc.call("session/history", {"sessionId": sid})
             self.assertGreaterEqual(len(h["messages"]), 4)
             lst = rpc.call("session/list", {"cwd": self.repo})

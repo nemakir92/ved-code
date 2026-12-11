@@ -15,6 +15,7 @@ mod term;
 mod tracker;
 mod tui;
 mod update;
+mod usage;
 mod wizard;
 
 use anyhow::{Context, Result};

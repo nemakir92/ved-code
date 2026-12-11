@@ -66,6 +66,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("plan", "", "toggle read-only plan mode"),
     ("status", "", "version, model, key source, sandbox, cost"),
     ("cost", "", "session cost and tokens per agent"),
+    (
+        "usage",
+        "",
+        "cost today, this week and this month; team budget",
+    ),
     ("context", "", "how full the context window is"),
     (
         "compact",
@@ -572,6 +577,7 @@ impl Session {
                 Err(_) => ui.print(&busy),
             },
             "cost" => ui.print(&self.tracker.report()),
+            "usage" => ui.print(&crate::usage::report(&ctx.settings, &self.tracker).await),
             "image" => match crate::clipboard::image() {
                 Ok(p) => {
                     let text = if args.is_empty() { "Here is a screenshot." } else { args };
