@@ -144,6 +144,34 @@ def build_landing() -> None:
     write(os.path.join(OUT, "404.html"), read("web/404.html"))
 
 
+def bust_caches() -> None:
+    """Add ?v=<content hash> to our own stylesheets and scripts in every page, so a new version
+    shows at once even though browsers keep these files for a day."""
+    import hashlib
+
+    names = ["assets/extra.css", "style.css", "site.js", "theme.js"]
+    stamp = {}
+    for n in names:
+        for p in (os.path.join(OUT, "docs", n), os.path.join(OUT, n)):
+            if os.path.exists(p):
+                with open(p, "rb") as f:
+                    stamp[n] = hashlib.sha256(f.read()).hexdigest()[:10]
+    for dirpath, _, files in os.walk(OUT):
+        for f in files:
+            if not f.endswith(".html"):
+                continue
+            p = os.path.join(dirpath, f)
+            with open(p, encoding="utf-8") as fh:
+                t = fh.read()
+            new = re.sub(
+                r'((?:href|src)="[^"]*?(' + "|".join(re.escape(n) for n in stamp) + r'))"',
+                lambda m: f'{m.group(1)}?v={stamp[m.group(2)]}"',
+                t,
+            )
+            if new != t:
+                write(p, new)
+
+
 def main() -> None:
     prepare_docs()
     mk = [sys.executable, "-m", "mkdocs"]
@@ -155,6 +183,7 @@ def main() -> None:
     # The docs' own 404 page assumes the docs are at /; the site-wide one at /404.html is used.
     os.remove(os.path.join(OUT, "docs", "404.html"))
     build_landing()
+    bust_caches()
     print(f"built {os.path.relpath(OUT, os.getcwd())}/")
     if "--preview" in sys.argv:
         subprocess.run([sys.executable, "-m", "http.server", "-b", "127.0.0.1", "-d", OUT, "8000"])

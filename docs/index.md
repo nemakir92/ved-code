@@ -9,7 +9,7 @@ hide:
 
 <p class="vmax-home__logo"><img src="assets/logo.svg" alt="" width="88" height="66"></p>
 
-# Welcome to <span class="vmax-wm" title="V-max"><img class="vmax-wm__v" src="assets/logo.svg" alt="ѵ">мαχ</span>
+# Welcome to <span class="vmax-wm" title="V-max"><img class="vmax-wm__v" src="assets/logo.svg" alt="ѵ" width="33" height="24" style="height:0.74em;width:auto;display:inline;vertical-align:-0.02em">мαχ</span>
 
 <p class="vmax-home__tagline">The secure, model-agnostic coding agent, for your terminal, your editor and your team.</p>
 
