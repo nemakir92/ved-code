@@ -381,7 +381,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT
 cargo build && cargo test                         # unit tests (security, checkpoints, providers…)
 python3 -m unittest discover python/tests -v      # end-to-end + SDK tests (mock model, no API key)
 VMAX_MOCK_SCRIPT=script.json vmax -m mock/x   # drive the agent with a scripted mock model
-pip install -r web/requirements.txt && python3 web/build.py --preview   # the website, on :8000
+python3 -m venv build/venv && build/venv/bin/pip install -r web/requirements.txt
+build/venv/bin/python web/build.py --preview   # the website, on :8000
 ```
 
 The website (landing page from `web/`, docs from `docs/` with Material for MkDocs) is hosted on

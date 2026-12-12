@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the website and publish it with your own AWS credentials:
 #   cd deploy/site && ./publish
-# Needs: python3 with `pip install -r web/requirements.txt`, the aws CLI, and `terraform apply` done here.
+# Needs: python3 (the docs tools are installed into build/venv if missing), the aws CLI, and
+# `terraform apply` done here.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -10,6 +11,17 @@ bucket=$(tf bucket)
 dist=$(tf distribution_id)
 url=$(tf site_url)
 export AWS_REGION=${AWS_REGION:-$(tf region)}
-python3 "$root/web/build.py"
+# Material for MkDocs: use it if installed, otherwise install it once into build/venv (gitignored).
+py=python3
+if ! python3 -c "import material, mkdocs" 2>/dev/null; then
+  venv="$root/build/venv"
+  if [ ! -x "$venv/bin/python" ]; then
+    echo "installing the docs tools into build/venv (once)"
+    python3 -m venv "$venv" || { echo "python3 -m venv failed: sudo apt install -y python3-venv, then run ./publish again" >&2; exit 1; }
+  fi
+  "$venv/bin/python" -m pip install -q -r "$root/web/requirements.txt"
+  py="$venv/bin/python"
+fi
+"$py" "$root/web/build.py"
 "$here/sync.sh" "$bucket" "$dist" "$root/_site"
 echo "live at $url"

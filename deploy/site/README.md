@@ -20,7 +20,7 @@ another project: set `create_github_oidc_provider = false` and apply again.
 
 ## Publish
 
-**From your computer** (needs the AWS CLI and `pip install -r web/requirements.txt`):
+**From your computer** (needs the AWS CLI; the first run installs the docs tools into `build/venv`):
 
 ```bash
 cd deploy/site && ./publish
@@ -38,9 +38,9 @@ links fail the check) but never publish.
 ## Preview locally
 
 ```bash
-pip install -r web/requirements.txt
-python3 web/build.py --preview     # the whole site on http://127.0.0.1:8000
-python3 web/build.py --serve       # just the docs, reloading as you edit (re-run after editing README/CHANGELOG)
+python3 -m venv build/venv && build/venv/bin/pip install -r web/requirements.txt
+build/venv/bin/python web/build.py --preview     # the whole site on http://127.0.0.1:8000
+build/venv/bin/python web/build.py --serve   # just the docs, reloading as you edit (re-run after editing README/CHANGELOG)
 ```
 
 ## What's in it
