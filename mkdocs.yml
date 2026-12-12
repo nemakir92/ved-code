@@ -1,0 +1,114 @@
+# The V-max documentation site (published under /docs/ of the website).
+# Build everything with `python3 web/build.py`; preview the docs with `python3 web/build.py --serve`.
+# docs/ is the source; web/build.py copies it to build/docs-src/ and adds the user guide (from
+# README.md) and the changelog, with links rewritten for the site.
+site_name: V-max
+site_description: The secure, model-agnostic coding agent
+repo_url: https://github.com/nemakir92/vmax
+repo_name: nemakir92/vmax
+edit_uri: edit/main/docs/
+docs_dir: build/docs-src
+site_dir: _site/docs
+use_directory_urls: true
+copyright: Copyright &copy; V-max contributors · MIT License
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  icon:
+    repo: fontawesome/brands/github
+  font: false
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to system preference
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - navigation.tracking
+    - search.suggest
+    - search.highlight
+    - search.share
+    - content.code.copy
+    - content.action.edit
+    - toc.follow
+
+extra_css:
+  - assets/extra.css
+
+extra:
+  homepage: ../
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/nemakir92/vmax
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - footnotes
+  - def_list
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: info
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Install and first run: getting-started.md
+      - User guide: user-guide.md
+      - Configuration reference: configuration.md
+      - Reasoning and thinking: reasoning.md
+  - Teams:
+      - V-max Server: server.md
+      - V-max Server on AWS: aws.md
+      - Administration: admin.md
+      - V-max Ops: ops.md
+  - Security: SECURITY.md
+  - Developers:
+      - "`vmax serve` protocol": PROTOCOL.md
+      - Roadmap: ROADMAP.md
+      - Changelog: changelog.md

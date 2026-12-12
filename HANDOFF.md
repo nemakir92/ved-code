@@ -2,12 +2,12 @@
 
 Read this first when picking up development in a new session, with any assistant or account.
 It says where the project stands, how the owner works, and how changes are built, tested and
-released. Code-level rules for agents are in `VMAX.md`; the design is in `docs/` (published at
-https://nemakir92.github.io/vmax/).
+released. Code-level rules for agents are in `VMAX.md`; the design is in `docs/`, published with
+the landing page as the website (`web/`, `mkdocs.yml`, hosted from `deploy/site`).
 
 ## Where things stand
 
-- **Current release: v0.13.0** on `main` (tag `v0.13.0`), including the AWS deployment (`deploy/aws`). V-max was
+- **Current release: v0.15.0** on `main` (tag `v0.15.0`), including the AWS deployment (`deploy/aws`). V-max was
   called **Ved** in v0.10–v0.12 and **Venus Code** up to v0.9.0; both renames were clean breaks (no settings migration). Everything listed in `CHANGELOG.md` is shipped.
 - Repository: https://github.com/nemakir92/vmax (public). Owner: `nemakir92`.
 - CI, Release and Docs workflows are green; GitHub Pages is on (source: GitHub Actions).
@@ -90,7 +90,7 @@ Installing a local extension build: `unzip -o vmax-X.Y.Z-vsix.zip && code --inst
 1. Bump the version in `Cargo.toml` (`[workspace.package] version`) and
    `editors/vscode/package.json` together.
 2. Add a `CHANGELOG.md` entry; update `docs/ROADMAP.md`, `README.md` and the relevant page in
-   `docs/` (and `docs/SUMMARY.md` for a new page).
+   `docs/` (and the `nav:` in `mkdocs.yml` for a new page; `python3 web/build.py` must pass).
 3. Run every check below; all must pass. CI runs the same.
 4. Produce the patch against `origin/main` and confirm it applies (`git apply --check`).
 

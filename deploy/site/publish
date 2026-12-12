@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Build the website and publish it with your own AWS credentials:
+#   cd deploy/site && ./publish
+# Needs: python3 with `pip install -r web/requirements.txt`, the aws CLI, and `terraform apply` done here.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+tf() { terraform -chdir="$here" output -raw "$1"; }
+bucket=$(tf bucket)
+dist=$(tf distribution_id)
+url=$(tf site_url)
+export AWS_REGION=${AWS_REGION:-$(tf region)}
+python3 "$root/web/build.py"
+"$here/sync.sh" "$bucket" "$dist" "$root/_site"
+echo "live at $url"

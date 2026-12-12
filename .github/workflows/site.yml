@@ -1,0 +1,46 @@
+# Builds the website (landing page + docs) on every change, and publishes it to AWS from main.
+# Publishing needs the repository variables printed by `terraform output github_variables` in
+# deploy/site (Settings → Secrets and variables → Actions → Variables). No AWS keys are stored:
+# the job signs in with GitHub's OpenID Connect token, which only main of this repo may use.
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", "web/**", "mkdocs.yml", "README.md", "CHANGELOG.md", ".github/workflows/site.yml"]
+  pull_request:
+    paths: ["docs/**", "web/**", "mkdocs.yml", "README.md", "CHANGELOG.md", ".github/workflows/site.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: { group: website-${{ github.ref }}, cancel-in-progress: true }
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r web/requirements.txt
+      - run: python3 web/build.py
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: _site, retention-days: 7 }
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.SITE_DEPLOY_ROLE != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: _site }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.SITE_DEPLOY_ROLE }}
+          aws-region: ${{ vars.SITE_REGION }}
+      - run: deploy/site/sync.sh "${{ vars.SITE_BUCKET }}" "${{ vars.SITE_DISTRIBUTION_ID }}" _site

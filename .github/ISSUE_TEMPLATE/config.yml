@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/nemakir92/vmax/security/advisories/new
     about: Please report security problems privately.
   - name: Documentation
-    url: https://nemakir92.github.io/vmax/
+    url: https://github.com/nemakir92/vmax/tree/main/docs
     about: Install, configuration, admin and protocol docs.

@@ -5,3 +5,7 @@ __pycache__/
 *.pyc
 book/
 *.cdx.json
+
+# website build (python3 web/build.py)
+/_site/
+/build/
