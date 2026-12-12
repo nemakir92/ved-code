@@ -110,6 +110,6 @@ nav:
       - V-max Ops: ops.md
   - Security: SECURITY.md
   - Developers:
-      - "`vmax serve` protocol": PROTOCOL.md
+      - vmax serve protocol: PROTOCOL.md
       - Roadmap: ROADMAP.md
       - Changelog: changelog.md
