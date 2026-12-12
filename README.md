@@ -1,5 +1,7 @@
 # ▲ V-max
 
+*Created by [Kiran Nemade](https://github.com/nemakir92).*
+
 A secure, model-agnostic agentic coding harness, written in Rust. You bring the model (Anthropic, OpenAI, or any local or OpenAI-compatible server) and V-max supplies the agent loop, tools, permission system, sandbox, memory and extension points.
 
 It runs as a terminal app, a VS Code extension (through `vmax serve`), scheduled background jobs (`vmax daemon`) and disposable cloud containers (`vmax cloud run`), all on one core library (`vmax-core`) with a surface-neutral event stream.

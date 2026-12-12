@@ -78,6 +78,24 @@
   background-clip: text;
   color: transparent;
 }
+.vmax-home h1 .vmax-wm {
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+/* The ѵ of the wordmark is the V-max mark itself. */
+.md-typeset .vmax-home h1 img.vmax-wm__v {
+  display: inline;
+  height: 0.74em;
+  width: auto;
+  max-width: none;
+  margin-right: 0.02em;
+  vertical-align: -0.02em;
+}
+.vmax-home__by {
+  margin: -0.6rem 0 1.2rem;
+  font-size: 0.8rem;
+  opacity: 0.75;
+}
 .vmax-home__logo {
   margin: 0;
 }

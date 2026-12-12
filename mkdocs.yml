@@ -10,7 +10,8 @@ edit_uri: edit/main/docs/
 docs_dir: build/docs-src
 site_dir: _site/docs
 use_directory_urls: true
-copyright: Copyright &copy; V-max contributors · MIT License
+site_author: Kiran Nemade
+copyright: Created by <a href="https://github.com/nemakir92">Kiran Nemade</a> · MIT License
 
 theme:
   name: material
