@@ -141,22 +141,45 @@
   margin: 0.2rem;
 }
 
-.md-typeset .md-button--primary {
+.md-typeset .md-button.md-button--primary,
+.md-typeset .md-button.md-button--primary:hover,
+.md-typeset .md-button.md-button--primary:focus {
   background: var(--vmax-gradient);
-  border: none;
+  border-color: transparent;
   color: #fff;
 }
-.md-typeset .md-button--primary:hover {
+.md-typeset .md-button.md-button--primary:hover {
   filter: brightness(1.08);
-  color: #fff;
 }
 
 .vmax-home .headerlink {
   display: none;
 }
-[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) {
-  color: var(--md-typeset-a-color);
-  border-color: currentColor;
+/* Buttons, the same in light and dark: a gradient one and quiet outlined ones, like the landing page. */
+.md-typeset .md-button {
+  border-radius: 10px;
+  padding: 0.55em 1.3em;
+  font-weight: 600;
+  border: 1px solid var(--vmax-line);
+  background: var(--vmax-card);
+  color: var(--vmax-text);
+  transition: border-color 0.15s, background 0.15s;
+}
+.md-typeset .md-button:hover,
+.md-typeset .md-button:focus {
+  border-color: var(--vmax-violet);
+  background: var(--vmax-card);
+  color: var(--vmax-text);
+}
+[data-md-color-scheme="default"] {
+  --vmax-line: #d9d9e4;
+  --vmax-card: #ffffff;
+  --vmax-text: #16161d;
+}
+[data-md-color-scheme="slate"] {
+  --vmax-line: #33334a;
+  --vmax-card: #16161f;
+  --vmax-text: #ececf2;
 }
 @media screen and (min-width: 45em) {
   .md-typeset .grid.cards {
